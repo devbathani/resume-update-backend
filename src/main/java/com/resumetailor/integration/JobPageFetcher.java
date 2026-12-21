@@ -68,6 +68,9 @@ public class JobPageFetcher {
                     || (uri.getPort() != -1 && uri.getPort() != 443) || uri.toString().length() > 2000) {
                 throw new ApiException(ErrorCode.LINK_NOT_ALLOWED);
             }
+            if (!looksPublic(uri.getHost())) {
+                throw new ApiException(ErrorCode.LINK_NOT_ALLOWED);
+            }
             return uri;
         } catch (URISyntaxException e) {
             throw new ApiException(ErrorCode.LINK_NOT_ALLOWED);
@@ -162,6 +165,27 @@ public class JobPageFetcher {
         return Parser.unescapeEntities(cleaned.replace("\\n", "\n"), false);
     }
 
+    /**
+     * A first check without DNS, so a link to this machine or a private network is refused when the job is
+     * saved. requirePublic still checks every resolved address before each fetch.
+     */
+    static boolean looksPublic(String rawHost) {
+        String host = rawHost.toLowerCase(Locale.ROOT);
+        if (host.equals("localhost") || host.endsWith(".localhost") || host.endsWith(".local")
+                || host.endsWith(".internal") || host.endsWith(".home.arpa")) {
+            return false;
+        }
+        boolean literal = host.startsWith("[") || host.matches("\\d{1,3}(\\.\\d{1,3}){3}");
+        if (!literal) {
+            return true;
+        }
+        try {
+            return isPublic(InetAddress.getByName(host.startsWith("[") ? host.substring(1, host.length() - 1) : host));
+        } catch (UnknownHostException e) {
+            return false;
+        }
+    }
+
     /** Every address the host resolves to must be public (no loopback, private, link-local or metadata). */
     static void requirePublic(String host) {
         InetAddress[] addresses;
@@ -173,7 +197,8 @@ public class JobPageFetcher {
         for (InetAddress a : addresses) {
             if (!isPublic(a)) {
                 log.warn("Blocked link to a non-public address");
-                throw new ApiException(ErrorCode.LINK_NOT_ALLOWED);
+                // A fetch error, not a run failure: the job then asks for the text to be pasted.
+                throw new FetchException("That link points to a private or local address.");
             }
         }
     }

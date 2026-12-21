@@ -96,11 +96,40 @@
     ]
    },
    "maxItems": 6
+  },
+  "summary": {
+   "type": "string"
+  },
+  "skillGroups": {
+   "type": "array",
+   "maxItems": 12,
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "category": {
+      "type": "string",
+      "minLength": 1
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 40
+     }
+    },
+    "required": [
+     "category",
+     "items"
+    ]
+   }
   }
  },
  "required": [
   "roles",
   "facts",
-  "education"
+  "education",
+  "skillGroups"
  ]
 }

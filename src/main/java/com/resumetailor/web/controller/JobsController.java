@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-/** Uploads, jobs, answers, resume versions, PDF and runs. */
+/** Uploads, jobs, resume versions, PDF and runs. */
 @RestController
 @RequestMapping("/api")
 public class JobsController {
@@ -78,11 +78,6 @@ public class JobsController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     public ApiResponse<RunView> analyze(@PathVariable String jobId, @RequestParam(defaultValue = "false") boolean force) {
         return ApiResponse.ok(RunView.of(jobs.analyze(Principal.currentUserId(), jobId, force)));
-    }
-
-    @PostMapping("/jobs/{jobId}/answers")
-    public ApiResponse<JobService.JobView> answers(@PathVariable String jobId, @RequestBody JobService.Answers in) {
-        return ApiResponse.ok(jobs.answer(Principal.currentUserId(), jobId, in));
     }
 
     @PostMapping("/jobs/{jobId}/resumes")

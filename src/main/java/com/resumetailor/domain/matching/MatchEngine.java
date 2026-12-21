@@ -29,10 +29,8 @@ public final class MatchEngine {
 
     public static Map<String, List<String>> confirmedFactsBySkill(List<Fact> facts) {
         Map<String, List<String>> bySkill = new HashMap<>();
+        // Every fact counts: they come from the user's own resume or their own edits.
         for (Fact fact : facts) {
-            if (!fact.confirmed()) {
-                continue;
-            }
             for (String skill : fact.skillsOrEmpty()) {
                 bySkill.computeIfAbsent(skill, k -> new ArrayList<>()).add(fact.factId());
             }
@@ -42,10 +40,10 @@ public final class MatchEngine {
 
     public static Requirement apply(Requirement req, Map<String, Fact> factsById, Map<String, List<String>> bySkill,
                                     Set<String> notUsed) {
-        // Links from the model or an answer survive only while those facts exist and are confirmed.
+        // Links from the model or an answer survive only while those facts exist.
         if (("model".equals(req.matchedBy()) || "answer".equals(req.matchedBy())) && !req.factIdsOrEmpty().isEmpty()) {
             List<String> valid = req.factIdsOrEmpty().stream()
-                    .filter(id -> factsById.containsKey(id) && factsById.get(id).confirmed()).toList();
+                    .filter(factsById::containsKey).toList();
             if (!valid.isEmpty()) {
                 return req.withMatch(PROVEN, valid, req.matchedBy());
             }

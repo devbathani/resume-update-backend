@@ -6,6 +6,7 @@ import com.resumetailor.domain.model.AiRun;
 import com.resumetailor.domain.model.Fact;
 import com.resumetailor.domain.model.Profile;
 import com.resumetailor.domain.model.Role;
+import com.resumetailor.domain.model.SkillGroup;
 import com.resumetailor.domain.resume.Dates;
 import com.resumetailor.domain.text.HeaderExtractor;
 import com.resumetailor.domain.text.PiiRedactor;
@@ -29,8 +30,8 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * Old resume → profile header (code, no AI) → draft roles and facts (Import step on the redacted
- * body). Drafts stay unconfirmed until the user confirms them.
+ * Resume → profile header (code, no AI) → roles, one fact per bullet, summary and skill groups (Import
+ * step on the redacted body). Re-importing replaces the bullets the last import saved.
  */
 @Service
 public class ImportService implements RunHandler {
@@ -111,7 +112,7 @@ public class ImportService implements RunHandler {
         // Redact the saved profile and whatever the resume's own header says, in case the two differ.
         HeaderExtractor.Header h = parsed.header();
         PiiRedactor fromHeader = new PiiRedactor(new Profile(userId, h.name(), h.email(), h.phone(), null,
-                h.links() == null ? List.of() : h.links(), List.of(), List.of(), null));
+                h.links() == null ? List.of() : h.links(), List.of(), List.of(), null, null, List.of()));
         PiiRedactor redactor = new PiiRedactor(snap.profile());
         stage.accept("extracting");
         JsonNode out = ai.run(AiSteps.Step.IMPORT, Map.of("resume", redactor.redact(fromHeader.redact(body))));
@@ -157,6 +158,13 @@ public class ImportService implements RunHandler {
             }
             roles.add(role);
         }
+        // Re-import replaces earlier resume bullets instead of adding a second copy of each.
+        List<software.amazon.awssdk.services.dynamodb.model.TransactWriteItem> deletes = new ArrayList<>();
+        snap.facts().stream().filter(f -> "resume".equals(f.source()))
+                .forEach(f -> deletes.add(store.facts.deleteTx(userId, f.factId())));
+        for (int i = 0; i < deletes.size(); i += 90) {
+            store.transact(deletes.subList(i, Math.min(deletes.size(), i + 90)));
+        }
         int facts = 0;
         for (JsonNode f : out.path("facts")) {
             int index = f.path("roleIndex").asInt(-1);
@@ -172,20 +180,52 @@ public class ImportService implements RunHandler {
             Instant t = now.plusMillis(facts);
             store.facts.put(new Fact(userId, Ids.ulid(), roles.get(index).roleId(), text,
                     ProofBankService.skills(catalog, names, text), ProofBankService.trim(f.path("metric").asString(null)),
-                    "resume", false, null, t, t));
+                    "resume", true, null, t, t));
             facts++;
         }
         Profile p = snap.profile();
-        if ((p.education() == null || p.education().isEmpty()) && out.path("education").size() > 0) {
-            List<Profile.Education> edu = new ArrayList<>();
+        List<Profile.Education> edu = p.education();
+        if (out.path("education").size() > 0) {
+            edu = new ArrayList<>();
             for (JsonNode e : out.path("education")) {
-                edu.add(new Profile.Education(e.path("school").asString(""), ProofBankService.trim(e.path("degree").asString(null)),
-                        ProofBankService.trim(e.path("start").asString(null)), ProofBankService.trim(e.path("end").asString(null)), null));
+                String school = e.path("school").asString("").strip();
+                if (!school.isEmpty()) {
+                    edu.add(new Profile.Education(school, ProofBankService.trim(e.path("degree").asString(null)),
+                            ProofBankService.trim(e.path("start").asString(null)), ProofBankService.trim(e.path("end").asString(null)), null));
+                }
             }
-            store.profiles.put(new Profile(p.userId(), p.name(), p.email(), p.phone(), p.location(), p.links(), edu,
-                    p.neverSend(), now));
         }
-        return json.createObjectNode().put("rolesCreated", created).put("factsCreated", facts);
+        String summary = ProofBankService.trim(out.path("summary").asString(null));
+        List<SkillGroup> groups = skillGroups(out.path("skillGroups"));
+        store.profiles.put(new Profile(p.userId(), p.name(), p.email(), p.phone(), p.location(), p.links(), edu,
+                p.neverSend(), now, summary != null ? summary : p.summary(),
+                groups.isEmpty() ? p.skillGroupsOrEmpty() : groups));
+        return json.createObjectNode().put("rolesCreated", created).put("factsCreated", facts)
+                .put("skillGroups", groups.size());
+    }
+
+    /** The skills section as written: categories and items keep their order; blanks and repeats are dropped. */
+    static List<SkillGroup> skillGroups(JsonNode node) {
+        List<SkillGroup> out = new ArrayList<>();
+        java.util.Set<String> categories = new java.util.HashSet<>();
+        for (JsonNode g : node) {
+            String category = g.path("category").asString("").replaceAll("\\[[A-Z]+]", "").strip();
+            if (category.isEmpty() || !categories.add(category.toLowerCase(Locale.ROOT))) {
+                continue;
+            }
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            List<String> items = new ArrayList<>();
+            g.path("items").forEach(i -> {
+                String item = i.asString("").strip();
+                if (!item.isEmpty() && !item.contains("[") && seen.add(item.toLowerCase(Locale.ROOT))) {
+                    items.add(item);
+                }
+            });
+            if (!items.isEmpty()) {
+                out.add(new SkillGroup(category, items, null));
+            }
+        }
+        return out;
     }
 
     private static String key(String company, String title) {

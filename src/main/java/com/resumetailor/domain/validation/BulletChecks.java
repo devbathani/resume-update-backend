@@ -21,15 +21,10 @@ public final class BulletChecks {
     public static final String FACTS = "facts";
     public static final String NUMBERS = "numbers";
     public static final String SHAPE = "shape";
-    public static final String OWNERSHIP = "ownership";
     public static final String PRIVACY = "privacy";
 
     public static final int MAX_CHARS = 220;
 
-    private static final Set<String> OWNERSHIP_VERBS = Set.of("built", "led", "designed", "owned", "architected",
-            "spearheaded", "founded", "created", "headed", "drove", "launched", "established");
-    private static final Pattern OWNERSHIP_WORD = Pattern.compile(
-            "(?i)\\b(built|led|designed|owned|architected|spearheaded|founded|created|headed|drove|launched|established|i\\s+(?:built|led|designed|wrote|owned|made|did))\\b");
     private static final Set<String> ACTION_VERBS = Set.of("build", "built", "led", "lead", "cut", "ran", "run", "drove", "won", "grew", "set", "shipped", "made",
             "wrote", "own", "owned", "design", "designed", "create", "created", "launch", "launched", "scaled", "reduced",
             "improved", "increased", "decreased", "developed", "implemented", "migrated", "automated", "integrated",
@@ -57,22 +52,18 @@ public final class BulletChecks {
         results.add(factLink(factIds, roleId, factsById, cited));
         results.add(numbers(text, cited, List.of()));
         results.add(shape(text));
-        results.add(ownership(text, cited));
         results.add(privacy(text, redactor));
         return results;
     }
 
     static CheckResult factLink(List<String> factIds, String roleId, Map<String, Fact> factsById, List<Fact> cited) {
         if (factIds == null || factIds.isEmpty()) {
-            return CheckResult.fail(FACTS, "Cites no fact. Every bullet must come from a confirmed fact.");
+            return CheckResult.fail(FACTS, "Cites no fact. Every bullet must come from one of your resume bullets.");
         }
         for (String id : factIds) {
             Fact fact = factsById.get(id);
             if (fact == null) {
                 return CheckResult.fail(FACTS, "Cites a fact that does not exist.");
-            }
-            if (!fact.confirmed()) {
-                return CheckResult.fail(FACTS, "Cites a fact you have not confirmed.");
             }
             if (roleId != null && !roleId.equals(fact.roleId())) {
                 return CheckResult.fail(FACTS, "Cites a fact from a different role.");
@@ -120,26 +111,6 @@ public final class BulletChecks {
         return CheckResult.pass(SHAPE);
     }
 
-    static CheckResult ownership(String text, List<Fact> cited) {
-        var m = OWNERSHIP_WORD.matcher(text == null ? "" : text);
-        if (!m.find()) {
-            return CheckResult.pass(OWNERSHIP);
-        }
-        for (Fact fact : cited) {
-            if (fact.story() != null && fact.story().ownership() != null && !fact.story().ownership().isBlank()) {
-                return CheckResult.pass(OWNERSHIP);
-            }
-            String lower = fact.text() == null ? "" : fact.text().toLowerCase(Locale.ROOT);
-            for (String v : OWNERSHIP_VERBS) {
-                if (Pattern.compile("\\b" + v + "\\b").matcher(lower).find()) {
-                    return CheckResult.pass(OWNERSHIP);
-                }
-            }
-        }
-        return CheckResult.fail(OWNERSHIP, "Says \"" + m.group(1) + "\", but the cited facts don't say you did it yourself. "
-                + "Add who did what in the fact's work story, or use a softer verb.");
-    }
-
     static CheckResult privacy(String text, PiiRedactor redactor) {
         List<String> leaks = redactor.leaks(text);
         return leaks.isEmpty() ? CheckResult.pass(PRIVACY)
@@ -156,6 +127,6 @@ public final class BulletChecks {
 
     public static Bullet withChecks(Bullet bullet, List<CheckResult> results, boolean needsEdit) {
         return new Bullet(bullet.id(), bullet.text(), bullet.factIds(), bullet.isDesign(), results, needsEdit,
-                bullet.rank());
+                bullet.rank(), bullet.added());
     }
 }

@@ -90,11 +90,36 @@ public final class HeaderExtractor {
                 location = clean;
             }
         }
+        if (location == null) {
+            location = fromContactLine(headerLines);
+        }
         StringBuilder body = new StringBuilder();
         for (int i = end; i < lines.length; i++) {
             body.append(lines[i]).append('\n');
         }
         return new Result(new Header(name, email, phone, location, new ArrayList<>(links)), body.toString().trim());
+    }
+
+    private static final Set<String> LINK_LABELS = Set.of("linkedin", "github", "gitlab", "portfolio", "website",
+            "web", "email", "e-mail", "phone", "mobile", "resume", "cv", "twitter", "x", "leetcode", "behance",
+            "dribbble", "medium", "blog", "stack overflow", "stackoverflow", "kaggle", "hackerrank");
+
+    /** "Bengaluru | +91 … | me@x.com | github.com/me": the plain-word piece of a contact line is the location. */
+    private static String fromContactLine(List<String> headerLines) {
+        for (String line : headerLines) {
+            boolean contact = EMAIL.matcher(line).find() || LINK.matcher(line).find() || PHONE.matcher(line).find();
+            if (!contact || !line.matches(".*[|•·].*")) {
+                continue;
+            }
+            for (String part : line.split("[|•·]")) {
+                String p = part.trim();
+                if (p.length() >= 2 && p.length() <= 40 && p.matches("[\\p{L} ,.'-]+")
+                        && !LINK_LABELS.contains(p.toLowerCase(Locale.ROOT))) {
+                    return p;
+                }
+            }
+        }
+        return null;
     }
 
     private static String first(Pattern p, String text) {

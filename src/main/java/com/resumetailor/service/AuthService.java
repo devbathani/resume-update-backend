@@ -90,7 +90,7 @@ public class AuthService {
         }
         // Prefill the profile so the redactor knows the name and email from the start.
         store.profiles.putIfAbsent(new Profile(user.userId(), name, email, null, null, List.of(), List.of(),
-                List.of(), now));
+                List.of(), now, null, List.of()));
         log.info("Account created: userId={}", user.userId());
         return startSession(user);
     }

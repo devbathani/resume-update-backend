@@ -22,9 +22,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /**
- * Stages 1–6 through the real API with the fake AI: import → confirm → JD → analyze → answer →
- * generate → checks block an invented number → PDF (one page, copyable text) → application log.
- * Needs DynamoDB Local (docker compose up -d).
+ * Stages 1–6 through the real API with the fake AI: import (bullets, summary, skill categories) → JD →
+ * analyze (ATS keywords) → rewrite every bullet → checks block an invented number → PDF (one page,
+ * copyable text, the user's skill categories) → application log. Needs DynamoDB Local (docker compose up -d).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -40,7 +40,7 @@ class EndToEndFlowTest {
             asha.verma@example.com | +91 98765 43210 | linkedin.com/in/ashaverma
 
             Summary
-            Backend engineer who likes small, reliable systems.
+            Backend engineer with 7+ years who likes small, reliable systems.
 
             Experience
             Senior Software Engineer | Northwind Labs | Jan 2022 - Present
@@ -55,6 +55,11 @@ class EndToEndFlowTest {
             Projects
             Resume Bot | Mar 2023 - Jun 2023
             - Built a Telegram bot in Python that summarises job posts
+
+            Skills
+            - Languages: JavaScript, TypeScript, Python
+            - Cloud & DevOps: AWS (EC2, S3, SQS), Docker
+            - Databases: PostgreSQL, Redis
 
             Education
             Pune University, B.E. Computer Engineering, 2015 - 2019
@@ -110,65 +115,37 @@ class EndToEndFlowTest {
         assertThat(northwind.path("role").path("start").asString()).isEqualTo("2022-01");
         assertThat(northwind.path("role").path("bulletLimit").asInt()).isEqualTo(4);
         assertThat(northwind.path("facts").size()).isEqualTo(4);
-        assertThat(northwind.path("facts").get(0).path("confirmed").asBoolean()).isFalse();
-        List<String> factIds = new ArrayList<>();
-        bank.forEach(r -> r.path("facts").forEach(f -> factIds.add(f.path("factId").asString())));
-        assertThat(api.ok("POST", "/api/facts/confirm", Map.of("factIds", factIds)).path("confirmed").asInt()).isEqualTo(factIds.size());
-        String northwindId = northwind.path("role").path("roleId").asString();
-        String contosoId = bank.get(1).path("role").path("roleId").asString();
-        assertThat(api.ok("GET", "/api/profile", null).path("education").size()).isEqualTo(1);
+        assertThat(northwind.path("facts").get(0).path("confirmed").asBoolean()).isTrue();
+        assertThat(northwind.path("facts").get(0).path("text").asString()).startsWith("Built an order service");
+        JsonNode profile = api.ok("GET", "/api/profile", null);
+        assertThat(profile.path("education").size()).isEqualTo(1);
+        assertThat(profile.path("summary").asString()).contains("small, reliable systems");
+        assertThat(categories(profile.path("skillGroups"))).containsExactly("Languages", "Cloud & DevOps", "Databases");
+        assertThat(profile.path("skillGroups").get(1).path("items").toString()).contains("AWS (EC2, S3, SQS)");
 
-        // Stage 2–3: JD → analyze → code + AI matching → questions.
+        // Saving contact details alone keeps the imported education, summary and skills.
+        api.ok("PUT", "/api/profile", Map.of("name", NAME, "email", EMAIL_IN_RESUME, "location", "Pune"));
+        JsonNode kept = api.ok("GET", "/api/profile", null);
+        assertThat(kept.path("education").size()).isEqualTo(1);
+        assertThat(kept.path("skillGroups").size()).isEqualTo(3);
+
+        // Re-importing replaces the bullets instead of adding a second copy.
+        api.waitForRun(api.ok("POST", "/api/profile/import", Map.of("text", RESUME + "\n")).path("runId").asString());
+        assertThat(api.ok("GET", "/api/roles", null).get(0).path("facts").size()).isEqualTo(4);
+
+        // Stage 2: JD → analyze → requirements and ATS keywords, no proof questions.
         String jobId = api.ok("POST", "/api/jobs", Map.of("source", "text", "text", JD)).path("jobId").asString();
         JsonNode analyze = api.waitForRun(api.ok("POST", "/api/jobs/" + jobId + "/analyze", null).path("runId").asString());
         assertThat(analyze.path("status").asString()).as(analyze.toString()).isEqualTo("done");
         JsonNode job = api.ok("GET", "/api/jobs/" + jobId, null);
         assertThat(job.path("title").asString()).isEqualTo("Senior Backend Engineer");
-        assertThat(job.path("status").asString()).isEqualTo("questions");
+        assertThat(job.path("status").asString()).isEqualTo("ready");
         assertThat(job.path("yearsRequired").asInt()).isEqualTo(4);
-        Map<String, JsonNode> reqs = new java.util.LinkedHashMap<>();
-        job.path("requirements").forEach(r -> reqs.put(r.path("text").asString(), r));
-        assertThat(reqs.get("Experience with AWS Lambda and DynamoDB").path("status").asString()).isEqualTo("proven");
-        JsonNode kafka = reqs.get("Experience with Kafka");
-        JsonNode design = reqs.get("Strong system design skills");
-        JsonNode graphql = reqs.get("Experience with GraphQL");
-        assertThat(kafka.path("status").asString()).isEqualTo("unknown");
-        assertThat(design.path("questions").size()).isGreaterThan(0);
+        assertThat(job.path("keywordsFound").toString()).contains("Node.js");
+        assertThat(job.path("keywordsMissing").toString()).contains("Kafka");
+        assertThat(RecordingAgentConfig.REQUESTS.stream().map(AiRequest::operation)).doesNotContain("match", "ask");
 
-        JsonNode answered = api.ok("POST", "/api/jobs/" + jobId + "/answers", Map.of(
-                "answers", List.of(Map.of("requirementId", design.path("id").asString(), "roleId", northwindId,
-                        "text", "Designed the order service architecture with Lambda, SQS and DynamoDB; it handled 2M requests a day",
-                        "story", Map.of("ownership", "I designed it and wrote most of it")),
-                        // The same requirement, proven at a second role.
-                        Map.of("requirementId", design.path("id").asString(), "roleId", contosoId,
-                                "text", "Designed the split of the monolith into containers on Kubernetes")),
-                "notUsed", List.of("Kafka"),
-                "skip", List.of(graphql.path("id").asString())));
-        assertThat(answered.path("status").asString()).isEqualTo("ready");
-        answered.path("requirements").forEach(r -> {
-            if (r.path("id").asString().equals(design.path("id").asString())) {
-                assertThat(r.path("factIds").size()).as("one fact per role").isEqualTo(2);
-            }
-        });
-        assertThat(answered.path("coverage").path("mustProven").asInt()).isEqualTo(3);
-        assertThat(answered.path("coverage").path("mustTotal").asInt()).isEqualTo(4);
-        assertThat(answered.path("coverage").path("gaps").asInt()).isEqualTo(1);
-        // A saved answer is not asked again: re-analysis keeps it proven, Kafka stays a gap.
-        api.waitForRun(api.ok("POST", "/api/jobs/" + jobId + "/analyze?force=true", null).path("runId").asString());
-        JsonNode again = api.ok("GET", "/api/jobs/" + jobId, null);
-        again.path("requirements").forEach(r -> {
-            if (r.path("text").asString().contains("system design")) {
-                assertThat(r.path("status").asString()).isEqualTo("proven");
-            }
-            if (r.path("text").asString().contains("Kafka")) {
-                assertThat(r.path("status").asString()).isEqualTo("gap");
-            }
-        });
-        JsonNode skills = api.ok("GET", "/api/skills", null);
-        assertThat(findSkill(skills, "kafka").path("status").asString()).isEqualTo("not_used");
-        assertThat(findSkill(skills, "nodejs").path("status").asString()).isEqualTo("proven");
-
-        // Stage 4: generate → checks.
+        // Stage 4: rewrite every bullet in place → checks.
         JsonNode gen = api.waitForRun(api.ok("POST", "/api/jobs/" + jobId + "/resumes", null).path("runId").asString());
         assertThat(gen.path("status").asString()).as(gen.toString()).isEqualTo("done");
         String versionId = gen.path("result").path("versionId").asString();
@@ -177,32 +154,60 @@ class EndToEndFlowTest {
         assertThat(version.path("passing").asBoolean()).as(version.toString()).isTrue();
         JsonNode roles = version.path("content").path("roles");
         assertThat(roles.get(0).path("company").asString()).isEqualTo("Northwind Labs");
-        assertThat(roles.get(0).path("bullets").size()).isEqualTo(4);
-        assertThat(version.path("content").path("skills").toString()).doesNotContain("Kafka", "GraphQL");
+        assertThat(roles.get(0).path("bullets").size()).as("every bullet kept").isEqualTo(4);
+        assertThat(roles.get(1).path("bullets").size()).isEqualTo(2);
+        assertThat(roles.get(0).path("bullets").get(1).path("text").asString()).contains("40%");
+        // The fake adds one job keyword to each role's first bullet; it is marked for review.
+        JsonNode firstBullet = roles.get(0).path("bullets").get(0);
+        assertThat(firstBullet.path("added").size()).as(firstBullet.toString()).isEqualTo(1);
+        assertThat(firstBullet.path("text").asString()).contains(firstBullet.path("added").get(0).asString());
+        JsonNode groups = version.path("content").path("skillGroups");
+        assertThat(categories(groups)).containsExactly("Languages", "Cloud & DevOps", "Databases");
+        assertThat(groups.get(0).path("items").get(0).asString()).isEqualTo("JavaScript");
+        assertThat(groups.get(0).path("added").size()).isBetween(1, 2);
+        // The summary keeps the years the user's own summary states.
         assertThat(version.path("content").path("summary").asString()).contains("7+ years");
+        // The summary now opens with the job title; the imported summary already said "Backend engineer", so it isn't flagged.
+        assertThat(version.path("content").path("summary").asString()).startsWith("Backend Engineer");
+        assertThat(version.path("content").path("summaryAdded").toString()).doesNotContain("Backend Engineer");
 
-        // An invented number or skill is blocked.
+        // ATS estimate: the fresh rewrite (job keywords worked in) scores at least as high as the imported resume.
+        int before = api.ok("GET", "/api/jobs/" + jobId, null).path("ats").path("score").asInt();
+        int after = api.ok("GET", base + "/preview", null).path("ats").path("score").asInt();
+        assertThat(before).isBetween(1, 99);
+        assertThat(after).isGreaterThanOrEqualTo(before);
+
+        // An invented number is blocked; a made-up skill category is ignored.
         JsonNode first = roles.get(0).path("bullets").get(0);
         List<Map<String, Object>> patchedRoles = rolesPatch(roles, first.path("id").asString(),
                 "Built an order service handling 9M requests a day");
-        JsonNode bad = api.ok("PATCH", base, Map.of("roles", patchedRoles, "skills", List.of("Node.js", "Kafka")));
+        List<Map<String, Object>> newGroups = new ArrayList<>();
+        groups.forEach(g -> newGroups.add(Map.of("category", g.path("category").asString(), "items", items(g))));
+        newGroups.add(Map.of("category", "Made Up", "items", List.of("Kafka")));
+        JsonNode bad = api.ok("PATCH", base, Map.of("roles", patchedRoles, "skillGroups", newGroups));
         assertThat(bad.path("passing").asBoolean()).isFalse();
         assertThat(bad.toString()).contains("Number \\\"9M\\\" is not in the cited facts");
-        assertThat(bad.path("content").path("skills").toString()).doesNotContain("Kafka");
+        assertThat(categories(bad.path("content").path("skillGroups"))).doesNotContain("Made Up");
         ApiClient.Res blocked = api.call("POST", base + "/pdf", null);
         assertThat(blocked.status()).isEqualTo(409);
         assertThat(blocked.error()).isEqualTo("CHECKS_FAILING");
 
-        List<String> skillNames = new ArrayList<>();
-        version.path("content").path("skills").forEach(s -> skillNames.add(s.asString()));
-        JsonNode fixed = api.ok("PATCH", base, Map.of("skills", skillNames,
-                "roles", rolesPatch(roles, first.path("id").asString(), first.path("text").asString())));
+        // Removing a skill the job description added clears its highlight with it.
+        JsonNode fixed = api.ok("PATCH", base, Map.of(
+                "roles", rolesPatch(roles, first.path("id").asString(), first.path("text").asString()),
+                "skillGroups", List.of(Map.of("category", "Languages", "items", List.of("JavaScript", "TypeScript", "Python")),
+                        Map.of("category", "Cloud & DevOps", "items", items(groups.get(1))),
+                        Map.of("category", "Databases", "items", items(groups.get(2))))));
         assertThat(fixed.path("passing").asBoolean()).isTrue();
-        assertThat(fixed.path("content").path("skills").size()).isGreaterThan(3);
+        assertThat(fixed.path("content").path("skillGroups").get(0).path("added").size()).isZero();
 
         // Stage 5: preview and PDF: one page, text can be copied.
         JsonNode preview = api.ok("GET", base + "/preview", null);
         assertThat(preview.path("pages").asInt()).isEqualTo(1);
+        // The printed version is scored, and read back from the PDF for the searchability checklist.
+        assertThat(preview.path("ats").path("parts").size()).isBetween(2, 3);
+        assertThat(preview.path("searchability").size()).isEqualTo(6);
+        assertThat(preview.path("searchability").toString()).contains("\"key\":\"headings\",\"label\":\"Standard section headings\",\"ok\":true");
         assertThat(preview.path("html").asString()).contains("Northwind Labs");
         JsonNode pdf = api.ok("POST", base + "/pdf", null);
         assertThat(pdf.path("pages").asInt()).isEqualTo(1);
@@ -211,6 +216,7 @@ class EndToEndFlowTest {
         String text = PdfRenderer.text(bytes);
         assertThat(text).contains(NAME, "Northwind Labs", EMAIL_IN_RESUME, "Pune University");
         assertThat(text.toUpperCase()).contains("SUMMARY", "EXPERIENCE", "PROJECTS", "SKILLS", "EDUCATION");
+        assertThat(text).contains("Languages: JavaScript, TypeScript, Python", "Cloud & DevOps:");
         assertThat(text).contains("Resume Bot", "2015 - 2019").doesNotContain("Engineer - Resume Bot");
         assertThat(api.ok("GET", base + "/pdf", null).path("url").asString()).startsWith("/api/files/");
 
@@ -263,6 +269,32 @@ class EndToEndFlowTest {
         JsonNode pasted = api.waitForRun(api.ok("POST", "/api/jobs/" + linkJob + "/analyze", null).path("runId").asString());
         assertThat(pasted.path("status").asString()).isEqualTo("done");
         assertThat(api.ok("GET", "/api/jobs/" + linkJob, null).path("requirements").size()).isEqualTo(5);
+
+        // Links to this machine or a private network are refused when saved, not left to fail later.
+        for (String url : List.of("https://127.0.0.1/job", "https://localhost/job", "https://[::1]/job",
+                "https://10.0.0.5/job", "https://169.254.169.254/latest/meta-data/")) {
+            assertThat(api.call("POST", "/api/jobs", Map.of("source", "link", "url", url)).error()).as(url)
+                    .isEqualTo("LINK_NOT_ALLOWED");
+        }
+
+        // A failed analysis shows as failed (not stuck on "analyzing") and can be run again.
+        String failing = api.ok("POST", "/api/jobs", Map.of("source", "text", "text", JD)).path("jobId").asString();
+        RecordingAgentConfig.FAIL_NEXT_EXTRACT.set(true);
+        api.waitForRun(api.ok("POST", "/api/jobs/" + failing + "/analyze", null).path("runId").asString());
+        JsonNode failed = api.ok("GET", "/api/jobs/" + failing, null);
+        assertThat(failed.path("status").asString()).isEqualTo("failed");
+        assertThat(failed.path("error").asString()).isNotBlank();
+        assertThat(api.ok("GET", "/api/jobs", null).findValuesAsString("status")).doesNotContain("analyzing");
+        api.waitForRun(api.ok("POST", "/api/jobs/" + failing + "/analyze?force=true", null).path("runId").asString());
+        assertThat(api.ok("GET", "/api/jobs/" + failing, null).path("status").asString()).isEqualTo("ready");
+
+        // A role can't end before it starts, whether created or edited; same year without months is fine.
+        assertThat(api.call("POST", "/api/roles", Map.of("company", "Acme", "title", "Intern", "start", "2023-05",
+                "end", "2022-06")).status()).isEqualTo(400);
+        String acme = api.ok("POST", "/api/roles", Map.of("company", "Acme", "title", "Intern", "start", "2022-01",
+                "end", "2022")).path("roleId").asString();
+        assertThat(api.call("PATCH", "/api/roles/" + acme, Map.of("start", "2023-01")).status()).isEqualTo(400);
+        api.ok("DELETE", "/api/roles/" + acme, null);
     }
 
     @Test
@@ -285,13 +317,16 @@ class EndToEndFlowTest {
         }
     }
 
-    private static JsonNode findSkill(JsonNode skills, String slug) {
-        for (JsonNode s : skills) {
-            if (s.path("slug").asString().equals(slug)) {
-                return s;
-            }
-        }
-        throw new AssertionError("No skill " + slug + " in " + skills);
+    private static List<String> categories(JsonNode groups) {
+        List<String> out = new ArrayList<>();
+        groups.forEach(g -> out.add(g.path("category").asString()));
+        return out;
+    }
+
+    private static List<String> items(JsonNode group) {
+        List<String> out = new ArrayList<>();
+        group.path("items").forEach(i -> out.add(i.asString()));
+        return out;
     }
 
     private static List<Map<String, Object>> rolesPatch(JsonNode roles, String bulletId, String newText) {

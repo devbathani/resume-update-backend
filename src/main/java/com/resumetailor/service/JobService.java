@@ -1,5 +1,7 @@
 package com.resumetailor.service;
 
+import com.resumetailor.domain.ats.AtsScorer;
+import com.resumetailor.domain.matching.Keywords;
 import com.resumetailor.domain.matching.MatchEngine;
 import com.resumetailor.domain.matching.SkillCatalog;
 import com.resumetailor.domain.model.AiRun;
@@ -45,16 +47,11 @@ public class JobService {
     public record PatchJob(String title, String company, String rawText, List<RequirementEdit> requirements) {
     }
 
-    public record Answer(String requirementId, String roleId, String text, String metric, WorkStory story) {
-    }
-
-    public record Answers(List<Answer> answers, List<String> notUsed, List<String> skip, List<String> unskip) {
-    }
-
     public record JobView(String jobId, String source, String url, String title, String company, String status,
                           String error, long revision, String rawText, boolean hasImage, List<Requirement> requirements,
                           List<String> keyPhrases, Integer yearsRequired, int experienceMonths,
-                          MatchEngine.Coverage coverage, String lastRunId, Instant createdAt, Instant updatedAt) {
+                          MatchEngine.Coverage coverage, String lastRunId, Instant createdAt, Instant updatedAt,
+                          List<String> keywordsFound, List<String> keywordsMissing, AtsScorer.AtsScore ats) {
     }
 
     public record JobSummary(String jobId, String source, String title, String company, String status,
@@ -109,7 +106,7 @@ public class JobService {
         ProofBankService.Snapshot snap = bank.snapshot(userId);
         return store.jobs.query(userId, true).stream().map(j -> {
             List<Requirement> reqs = MatchEngine.applyAll(j.requirementsOrEmpty(), snap.facts(), snap.notUsed());
-            return new JobSummary(j.jobId(), j.source(), j.title(), j.company(), j.status(), MatchEngine.coverage(reqs),
+            return new JobSummary(j.jobId(), j.source(), j.title(), j.company(), shownStatus(j).status(), MatchEngine.coverage(reqs),
                     j.createdAt(), j.updatedAt());
         }).toList();
     }
@@ -122,17 +119,84 @@ public class JobService {
         return view(job(userId, jobId), bank.snapshot(userId));
     }
 
-    /** Requirements are re-matched on every read, so a changed proof bank shows immediately. */
+    /**
+     * Requirements and keywords are re-matched on every read, so resume edits show immediately.
+     * keyPhrases holds the job's ATS keywords; each is found or missing in the current resume.
+     */
     public JobView view(Job job, ProofBankService.Snapshot snap) {
         List<Requirement> reqs = MatchEngine.applyAll(job.requirementsOrEmpty(), snap.facts(), snap.notUsed());
         int months = ExperienceCalculator.months(snap.roles(), YearMonth.now(clock.withZone(ZoneOffset.UTC)));
-        String status = job.status();
-        if (("questions".equals(status) || "ready".equals(status)) && !reqs.isEmpty()) {
-            status = MatchEngine.coverage(reqs).unknown() > 0 ? "questions" : "ready";
+        Shown shown = shownStatus(job);
+        String status = shown.status();
+        String error = shown.error();
+        String resume = resumeText(snap);
+        List<String> found = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
+        for (String k : job.keyPhrases() == null ? List.<String>of() : job.keyPhrases()) {
+            (Keywords.mentions(resume, k, snap.catalog()) ? found : missing).add(k);
         }
-        return new JobView(job.jobId(), job.source(), job.url(), job.title(), job.company(), status, job.error(),
+        return new JobView(job.jobId(), job.source(), job.url(), job.title(), job.company(), status, error,
                 job.revision(), job.rawText(), job.s3Key() != null, reqs, job.keyPhrases(), job.yearsRequired(), months,
-                MatchEngine.coverage(reqs), job.lastRunId(), job.createdAt(), job.updatedAt());
+                MatchEngine.coverage(reqs), job.lastRunId(), job.createdAt(), job.updatedAt(), found, missing,
+                ats(job, snap, months));
+    }
+
+    record Shown(String status, String error) {
+    }
+
+    /**
+     * The status to show. A run that failed or went stale leaves the job saying "analyzing": it is reported as
+     * failed, with the run's message, so it can be retried. Jobs from before proof questions were removed may
+     * still say "questions".
+     */
+    Shown shownStatus(Job job) {
+        if ("questions".equals(job.status())) {
+            return new Shown("ready", job.error());
+        }
+        if ("analyzing".equals(job.status()) && job.lastRunId() != null) {
+            AiRun run = store.runs.get(job.userId(), job.lastRunId()).map(r -> runs.get(job.userId(), r.runId())).orElse(null);
+            if (run == null || "failed".equals(run.status())) {
+                String message = run != null && run.error() != null && run.error().message() != null
+                        ? run.error().message() : "The analysis stopped before it finished.";
+                return new Shown("failed", message);
+            }
+        }
+        return new Shown(job.status(), job.error());
+    }
+
+    /** The "before" ATS estimate: the imported resume against this job (TECHNICAL_PLAN.md §12). */
+    static AtsScorer.AtsScore ats(Job job, ProofBankService.Snapshot snap, int months) {
+        if (job.title() == null && (job.keyPhrases() == null || job.keyPhrases().isEmpty())) {
+            return null;
+        }
+        return AtsScorer.score(resumeTextFor(snap), jobText(job, snap.catalog()), snap.catalog(), months);
+    }
+
+    public static AtsScorer.JobText jobText(Job job, SkillCatalog catalog) {
+        return new AtsScorer.JobText(job.title(), ResumeService.keywords(job, catalog), job.requirementsOrEmpty(),
+                job.yearsRequired());
+    }
+
+    /** Old proof answers are left out, as they are when a resume is written. */
+    private static AtsScorer.ResumeText resumeTextFor(ProofBankService.Snapshot snap) {
+        StringBuilder bullets = new StringBuilder();
+        snap.facts().stream().filter(f -> !"answer".equals(f.source())).forEach(f -> bullets.append(f.text()).append('\n'));
+        StringBuilder skills = new StringBuilder();
+        snap.profile().skillGroupsOrEmpty().forEach(g -> skills.append(String.join(", ", g.itemsOrEmpty())).append('\n'));
+        List<String> titles = snap.roles().stream().map(r -> r.title()).filter(t -> t != null).toList();
+        return new AtsScorer.ResumeText(snap.profile().summary(), titles, bullets.toString(), skills.toString());
+    }
+
+    /** Everything the current resume says: summary, bullets and skills. */
+    static String resumeText(ProofBankService.Snapshot snap) {
+        StringBuilder b = new StringBuilder();
+        snap.roles().forEach(r -> b.append(r.title() == null ? "" : r.title()).append('\n'));
+        if (snap.profile().summary() != null) {
+            b.append(snap.profile().summary()).append('\n');
+        }
+        snap.facts().forEach(f -> b.append(f.text()).append('\n'));
+        snap.profile().skillGroupsOrEmpty().forEach(g -> b.append(String.join(", ", g.itemsOrEmpty())).append('\n'));
+        return b.toString();
     }
 
     public JobView patch(String userId, String jobId, PatchJob in) {
@@ -218,86 +282,5 @@ public class JobService {
             }
         }
         return run;
-    }
-
-    /** Saves answers as confirmed facts, marks skills not used, and re-matches in code (no AI call). */
-    public JobView answer(String userId, String jobId, Answers in) {
-        Job j = job(userId, jobId);
-        if (j.requirementsOrEmpty().isEmpty()) {
-            throw new ApiException(ErrorCode.JOB_NOT_ANALYZED);
-        }
-        ProofBankService.Snapshot snap = bank.snapshot(userId);
-        Instant now = clock.instant();
-        List<TransactWriteItem> writes = new ArrayList<>();
-        List<Fact> facts = new ArrayList<>(snap.facts());
-        Map<String, Requirement> reqs = new java.util.LinkedHashMap<>();
-        j.requirementsOrEmpty().forEach(r -> reqs.put(r.id(), r));
-
-        List<Answer> answers = in.answers() == null ? List.of() : in.answers();
-        if (answers.size() > 30) {
-            throw new ApiException(ErrorCode.INVALID_REQUEST, "Too many answers", "Send at most 30 answers at once.");
-        }
-        Set<String> roleIds = new HashSet<>();
-        snap.roles().forEach(r -> roleIds.add(r.roleId()));
-        // One requirement can be proven by answers from several roles (e.g. "2+ years of web apps" at two jobs).
-        Map<String, Set<String>> answered = new java.util.LinkedHashMap<>();
-        Set<String> seen = new HashSet<>();
-        int i = 0;
-        for (Answer a : answers) {
-            Requirement req = reqs.get(a.requirementId());
-            if (req == null) {
-                throw new ApiException(ErrorCode.NOT_FOUND, "Requirement");
-            }
-            if (a.roleId() == null || !roleIds.contains(a.roleId())) {
-                throw new ApiException(ErrorCode.INVALID_REQUEST, "Role", "Pick the role where you did this.");
-            }
-            if (a.text() == null || a.text().strip().length() < 10) {
-                throw new ApiException(ErrorCode.INVALID_REQUEST, "Short answer", "Write a sentence or two of proof.");
-            }
-            if (!seen.add(req.id() + "|" + a.roleId())) {
-                throw new ApiException(ErrorCode.INVALID_REQUEST, "Same role twice",
-                        "Give one answer per role for each requirement.");
-            }
-            Set<String> skills = new LinkedHashSet<>(req.skillsOrEmpty());
-            skills.addAll(snap.catalog().scan(a.text()));
-            Instant t = now.plusMillis(i++);
-            Fact fact = new Fact(userId, Ids.ulid(), a.roleId(), a.text().strip(), skills.stream().limit(16).toList(),
-                    ProofBankService.trim(a.metric()), "answer", true,
-                    a.story() == null || a.story().isEmpty() ? null : a.story(), t, t);
-            facts.add(fact);
-            writes.add(store.facts.putTx(fact));
-            answered.computeIfAbsent(req.id(), k -> new LinkedHashSet<>()).add(fact.factId());
-        }
-        answered.forEach((id, ids) -> {
-            Requirement req = reqs.get(id);
-            reqs.put(id, req.withMatch(MatchEngine.PROVEN, List.copyOf(ids), "answer").withSkipped(false));
-        });
-        Set<String> notUsed = new HashSet<>(snap.notUsed());
-        if (in.notUsed() != null) {
-            for (String name : in.notUsed()) {
-                String slug = snap.catalog().slugOf(name);
-                if (slug == null || notUsed.contains(slug)) {
-                    continue;
-                }
-                notUsed.add(slug);
-                Skill existing = snap.skills().stream().filter(s -> s.slug().equals(slug)).findFirst().orElse(null);
-                writes.add(store.skills.putTx(new Skill(userId, slug, snap.catalog().nameOf(slug),
-                        existing == null ? List.of() : existing.aliases(), true, now)));
-            }
-        }
-        if (in.skip() != null) {
-            in.skip().forEach(id -> reqs.computeIfPresent(id, (k, r) -> r.withSkipped(true)));
-        }
-        if (in.unskip() != null) {
-            in.unskip().forEach(id -> reqs.computeIfPresent(id, (k, r) -> r.withSkipped(false)));
-        }
-        List<Requirement> matched = MatchEngine.applyAll(new ArrayList<>(reqs.values()), facts, notUsed);
-        String status = MatchEngine.coverage(matched).unknown() > 0 ? "questions" : "ready";
-        Job updated = j.withRequirements(matched, status, now);
-        writes.add(store.jobs.putTx(updated, Store.jobVersion(j.version())));
-        if (!store.transact(writes)) {
-            throw new ApiException(ErrorCode.CONFLICT);
-        }
-        return view(updated, bank.snapshot(userId));
     }
 }

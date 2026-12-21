@@ -33,9 +33,6 @@ public class FakeAgent implements AiAgent {
     private static final Pattern TITLE_WORDS = Pattern.compile("(?i)\\b(engineer|developer|lead|manager|intern|architect|"
             + "sde|consultant|analyst|designer|founder|cto|head|director|programmer|scientist|specialist|associate)\\b");
     private static final Pattern YEARS = Pattern.compile("(?i)(\\d{1,2})\\s*\\+?\\s*(?:-\\s*\\d{1,2}\\s*)?\\+?\\s*years?");
-    private static final Set<String> STOP = Set.of("experience", "with", "using", "strong", "knowledge", "working",
-            "ability", "understanding", "years", "skills", "should", "would", "about", "their", "other", "least",
-            "including", "related", "building", "systems", "plus", "nice", "have", "good");
 
     private final JsonMapper json;
     private final SkillCatalog catalog;
@@ -51,8 +48,6 @@ public class FakeAgent implements AiAgent {
         return switch (request.operation()) {
             case "import" -> importResume(p.path("resume").asString(""));
             case "extract" -> extract(p.path("jobDescription").asString(""));
-            case "match" -> match(p);
-            case "ask" -> ask(p);
             case "rewrite" -> rewrite(p);
             case "fix" -> fix(p);
             default -> throw new AiException(com.resumetailor.web.error.ErrorCode.AI_PROVIDER_ERROR,
@@ -65,6 +60,8 @@ public class FakeAgent implements AiAgent {
         ArrayNode roles = out.putArray("roles");
         ArrayNode facts = out.putArray("facts");
         ArrayNode education = out.putArray("education");
+        ArrayNode skillGroups = out.putArray("skillGroups");
+        StringBuilder summary = new StringBuilder();
         String section = "experience";
         String pendingHeader = null;
         ObjectNode lastFact = null;
@@ -76,14 +73,23 @@ public class FakeAgent implements AiAgent {
             if (HeaderExtractor.isSectionHeading(line)) {
                 String l = line.toLowerCase(Locale.ROOT);
                 section = l.contains("project") ? "project" : l.contains("educat") ? "education"
-                        : l.contains("skill") || l.contains("competenc") || l.contains("certif") ? "skip"
+                        : l.contains("skill") || l.contains("competenc") ? "skills"
+                        : l.contains("certif") ? "skip"
                         : l.contains("summary") || l.contains("objective") || l.contains("about") || l.contains("profile")
-                        ? "skip" : "experience";
+                        ? "summary" : "experience";
                 pendingHeader = null;
                 lastFact = null;
                 continue;
             }
             if ("skip".equals(section)) {
+                continue;
+            }
+            if ("summary".equals(section)) {
+                summary.append(summary.isEmpty() ? "" : " ").append(line);
+                continue;
+            }
+            if ("skills".equals(section)) {
+                skillLine(skillGroups, line.replaceAll("^[-•*▪◦●·‣–]\\s*", ""));
                 continue;
             }
             Matcher range = DATE_RANGE.matcher(line);
@@ -141,6 +147,56 @@ public class FakeAgent implements AiAgent {
                 continue;
             }
             pendingHeader = line;
+        }
+        if (!summary.isEmpty()) {
+            out.put("summary", summary.toString());
+        }
+        return out;
+    }
+
+    /** "Cloud & DevOps: AWS (EC2, Lambda), Docker" → one group; a line with no heading joins "Skills". */
+    private static void skillLine(ArrayNode groups, String line) {
+        int colon = line.indexOf(':');
+        String category = colon > 0 && colon < 40 ? line.substring(0, colon).strip() : "Skills";
+        String rest = colon > 0 && colon < 40 ? line.substring(colon + 1) : line;
+        ObjectNode group = null;
+        for (JsonNode g : groups) {
+            if (g.path("category").asString().equals(category)) {
+                group = (ObjectNode) g;
+            }
+        }
+        if (group == null) {
+            group = groups.addObject().put("category", category);
+            group.putArray("items");
+        }
+        ArrayNode items = (ArrayNode) group.path("items");
+        for (String item : splitItems(rest)) {
+            items.add(item);
+        }
+    }
+
+    /** Splits on commas outside parentheses, so "AWS (EC2, S3)" stays one item. */
+    static List<String> splitItems(String text) {
+        List<String> out = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        int depth = 0;
+        for (char c : text.toCharArray()) {
+            if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth = Math.max(0, depth - 1);
+            }
+            if (c == ',' && depth == 0) {
+                if (!cur.toString().isBlank()) {
+                    out.add(cur.toString().strip());
+                }
+                cur.setLength(0);
+            } else {
+                cur.append(c);
+            }
+        }
+        if (!cur.toString().isBlank()) {
+            out.add(cur.toString().strip());
         }
         return out;
     }
@@ -205,76 +261,54 @@ public class FakeAgent implements AiAgent {
             out.put("yearsRequired", Math.min(40, Integer.parseInt(years.group(1))));
         }
         ArrayNode phrases = out.putArray("keyPhrases");
-        catalog.scan(text).stream().limit(12).forEach(slug -> phrases.add(catalog.nameOf(slug)));
+        catalog.scan(text).stream().limit(30).forEach(slug -> phrases.add(catalog.nameOf(slug)));
         return out;
     }
 
-    private JsonNode match(JsonNode p) {
-        ObjectNode out = json.createObjectNode();
-        ArrayNode matches = out.putArray("matches");
-        for (JsonNode req : p.path("requirements")) {
-            Set<String> words = words(req.path("text").asString(""));
-            ArrayNode ids = json.createArrayNode();
-            for (JsonNode fact : p.path("facts")) {
-                Set<String> fw = words(fact.path("text").asString(""));
-                fw.retainAll(words);
-                if (fw.size() >= 2 && ids.size() < 3) {
-                    ids.add(fact.path("id").asString());
-                }
-            }
-            ObjectNode m = matches.addObject().put("id", req.path("id").asString())
-                    .put("status", ids.isEmpty() ? "unknown" : "proven");
-            m.set("factIds", ids);
-        }
-        return out;
-    }
-
-    private static Set<String> words(String text) {
-        Set<String> out = new LinkedHashSet<>();
-        for (String w : text.toLowerCase(Locale.ROOT).split("[^a-z0-9+#.]+")) {
-            if (w.length() >= 5 && !STOP.contains(w)) {
-                out.add(w);
-            }
-        }
-        return out;
-    }
-
-    private JsonNode ask(JsonNode p) {
-        ObjectNode out = json.createObjectNode();
-        ArrayNode qs = out.putArray("questions");
-        String roleId = p.path("roles").path(0).path("roleId").asString(null);
-        for (JsonNode req : p.path("requirements")) {
-            String label = req.path("skills").path(0).asString(req.path("text").asString("this"));
-            ObjectNode q = qs.addObject().put("id", req.path("id").asString());
-            q.putArray("questions")
-                    .add("Where did you use " + label + ", and what did you build with it?")
-                    .add("What changed after it shipped? Add a number if you have one.");
-            if (roleId != null) {
-                q.put("roleId", roleId);
-            }
-        }
-        return out;
-    }
-
+    /**
+     * One bullet per source bullet, cleaned. The first bullet of each role gains the first keyword no
+     * bullet mentions yet, so the flow has an added keyword to highlight.
+     */
     private JsonNode rewrite(JsonNode p) {
         ObjectNode out = json.createObjectNode();
         ArrayNode bullets = out.putArray("bullets");
+        List<String> keywords = new ArrayList<>();
+        p.path("keywords").forEach(k -> keywords.add(k.asString()));
+        Set<String> used = new LinkedHashSet<>();
         for (JsonNode role : p.path("roles")) {
-            for (JsonNode fact : role.path("facts")) {
-                ObjectNode b = bullets.addObject().put("roleId", role.path("roleId").asString())
-                        .put("text", clean(fact.path("text").asString()))
-                        .put("isDesign", fact.path("design").asBoolean(false));
-                b.putArray("factIds").add(fact.path("id").asString());
+            boolean first = true;
+            for (JsonNode bullet : role.path("bullets")) {
+                String text = clean(bullet.path("text").asString());
+                if (first) {
+                    String lower = text.toLowerCase(Locale.ROOT);
+                    for (String k : keywords) {
+                        if (!used.contains(k) && !lower.contains(k.toLowerCase(Locale.ROOT)) && text.length() + k.length() < 200) {
+                            text = text + " using " + k;
+                            used.add(k);
+                            break;
+                        }
+                    }
+                    first = false;
+                }
+                ObjectNode b = bullets.addObject().put("roleId", role.path("roleId").asString()).put("text", text);
+                b.putArray("factIds").add(bullet.path("id").asString());
             }
         }
-        List<String> skills = new ArrayList<>();
-        p.path("provenSkills").forEach(s -> skills.add(s.asString()));
-        int years = p.path("yearsOfExperience").asInt(0);
-        String top = String.join(", ", skills.stream().limit(3).toList());
-        out.put("summary", (years > 0 ? "Software engineer with " + years + "+ years of experience" : "Software engineer")
+        // Like the real prompt: keep the years the current summary states, and add none of its own.
+        Matcher stated = YEARS.matcher(p.path("summary").asString(""));
+        String top = String.join(", ", keywords.stream().limit(3).toList());
+        String role = p.path("jobTitle").asString("").isBlank() ? "Software engineer" : p.path("jobTitle").asString();
+        out.put("summary", (stated.find() ? role + " with " + stated.group().strip() + " of experience" : role)
                 + (top.isEmpty() ? " building reliable products." : " building products with " + top + "."));
-        ArrayNode s = out.putArray("skills");
-        skills.stream().limit(14).forEach(s::add);
+        ArrayNode additions = out.putArray("skillAdditions");
+        JsonNode firstGroup = p.path("skillGroups").path(0);
+        if (!firstGroup.isMissingNode()) {
+            Set<String> listed = new LinkedHashSet<>();
+            p.path("skillGroups").forEach(g -> g.path("items").forEach(i -> listed.add(i.asString().toLowerCase(Locale.ROOT))));
+            ObjectNode add = additions.addObject().put("category", firstGroup.path("category").asString());
+            ArrayNode items = add.putArray("items");
+            keywords.stream().filter(k -> !listed.contains(k.toLowerCase(Locale.ROOT))).limit(2).forEach(items::add);
+        }
         return out;
     }
 

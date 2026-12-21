@@ -5,11 +5,8 @@ import com.resumetailor.ai.AiSteps;
 import com.resumetailor.domain.matching.MatchEngine;
 import com.resumetailor.domain.matching.SkillCatalog;
 import com.resumetailor.domain.model.AiRun;
-import com.resumetailor.domain.model.Fact;
 import com.resumetailor.domain.model.Job;
 import com.resumetailor.domain.model.Requirement;
-import com.resumetailor.domain.model.Role;
-import com.resumetailor.domain.text.PiiRedactor;
 import com.resumetailor.integration.JobPageFetcher;
 import com.resumetailor.repository.Store;
 import com.resumetailor.worker.RunHandler;
@@ -20,7 +17,6 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -29,8 +25,8 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 /**
- * job-analyze run: get the JD text (fetch a link if needed) → Extract → match in code → Match step
- * for what code could not decide → Ask step for what is still unknown.
+ * job-analyze run: get the JD text (fetch a link if needed) → Extract (requirements and ATS keywords)
+ * → match requirements against the resume in code. No questions: the next step is the rewrite.
  */
 @Service
 public class JobAnalyzer implements RunHandler {
@@ -113,67 +109,12 @@ public class JobAnalyzer implements RunHandler {
         List<String> phrases = new ArrayList<>();
         ex.path("keyPhrases").forEach(p -> phrases.add(p.asString()));
 
-        stage.accept("matching");
         reqs = new ArrayList<>(MatchEngine.applyAll(reqs, snap.facts(), snap.notUsed()));
-        PiiRedactor redactor = new PiiRedactor(snap.profile());
-        List<Fact> confirmed = snap.confirmedFacts();
-        List<Requirement> unknown = reqs.stream().filter(r -> MatchEngine.UNKNOWN.equals(r.status())).toList();
-        if (!unknown.isEmpty() && !confirmed.isEmpty()) {
-            JsonNode m = ai.run(AiSteps.Step.MATCH, Map.of(
-                    "requirements", unknown.stream().map(r -> Map.of("id", r.id(), "text", r.text(), "skills", r.skillsOrEmpty())).toList(),
-                    "facts", confirmed.stream().limit(150).map(f -> Map.of("id", f.factId(), "text", redactor.redact(f.text()),
-                            "skills", f.skillsOrEmpty())).toList()));
-            Map<String, List<String>> linked = new HashMap<>();
-            for (JsonNode match : m.path("matches")) {
-                if (!"proven".equals(match.path("status").asString())) {
-                    continue;
-                }
-                List<String> ids = new ArrayList<>();
-                match.path("factIds").forEach(id -> ids.add(id.asString()));
-                linked.put(match.path("id").asString(), ids);
-            }
-            // The model may only link facts; MatchEngine keeps the links that are real, confirmed facts.
-            reqs = reqs.stream().map(r -> linked.containsKey(r.id()) && MatchEngine.UNKNOWN.equals(r.status())
-                    ? r.withMatch(MatchEngine.UNKNOWN, linked.get(r.id()), "model") : r).toList();
-            reqs = new ArrayList<>(MatchEngine.applyAll(reqs, snap.facts(), snap.notUsed()));
-        }
-
-        unknown = reqs.stream().filter(r -> MatchEngine.UNKNOWN.equals(r.status())).toList();
-        if (!unknown.isEmpty()) {
-            stage.accept("asking");
-            List<Map<String, Object>> roles = new ArrayList<>();
-            for (Role role : snap.roles()) {
-                Map<String, Object> r = new LinkedHashMap<>();
-                r.put("roleId", role.roleId());
-                r.put("company", redactor.redact(role.company()));
-                r.put("title", role.title());
-                r.put("start", role.start() == null ? "" : role.start());
-                r.put("end", role.end() == null ? "present" : role.end());
-                roles.add(r);
-            }
-            JsonNode q = ai.run(AiSteps.Step.ASK, Map.of(
-                    "requirements", unknown.stream().map(r -> Map.of("id", r.id(), "text", r.text(), "skills", r.skillsOrEmpty())).toList(),
-                    "roles", roles));
-            Set<String> roleIds = new java.util.HashSet<>();
-            snap.roles().forEach(r -> roleIds.add(r.roleId()));
-            Map<String, JsonNode> byId = new HashMap<>();
-            q.path("questions").forEach(x -> byId.put(x.path("id").asString(), x));
-            reqs = reqs.stream().map(r -> {
-                JsonNode x = byId.get(r.id());
-                if (x == null) {
-                    return r;
-                }
-                List<String> qs = new ArrayList<>();
-                x.path("questions").forEach(s -> qs.add(s.asString()));
-                String roleId = x.path("roleId").asString(null);
-                return r.withQuestions(qs.stream().limit(3).toList(), roleIds.contains(roleId) ? roleId : null);
-            }).toList();
-        }
 
         stage.accept("saving");
         List<Requirement> finalReqs = reqs;
         String finalText = text;
-        String status = MatchEngine.coverage(finalReqs).unknown() > 0 ? "questions" : "ready";
+        String status = "ready";
         Integer years = ex.has("yearsRequired") ? ex.path("yearsRequired").asInt() : null;
         boolean saved = save(job, j -> new Job(j.userId(), j.jobId(), j.source(), finalText, j.s3Key(), j.url(),
                 blank(j.title()) ? ex.path("title").asString(null) : j.title(),

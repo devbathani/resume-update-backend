@@ -1,5 +1,10 @@
 package com.resumetailor.domain;
 
+import com.resumetailor.domain.ats.AtsScorer;
+import com.resumetailor.domain.matching.Keywords;
+import com.resumetailor.domain.model.Requirement;
+import com.resumetailor.domain.matching.SkillCatalog;
+import com.resumetailor.domain.matching.SkillDictionary;
 import com.resumetailor.domain.model.Fact;
 import com.resumetailor.domain.model.Profile;
 import com.resumetailor.domain.model.Role;
@@ -14,6 +19,8 @@ import com.resumetailor.integration.JobPageFetcher;
 import com.resumetailor.integration.JobPageFetcherAccess;
 import com.resumetailor.web.error.ApiException;
 import org.junit.jupiter.api.Test;
+
+import tools.jackson.databind.json.JsonMapper;
 
 import java.net.InetAddress;
 import java.time.YearMonth;
@@ -30,8 +37,10 @@ class DomainRulesTest {
         return new Fact("u", id, role, text, List.of(), null, "resume", confirmed, story, null, null);
     }
 
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
     private static final Profile PROFILE = new Profile("u", "Asha Verma", "asha@example.com", "+91 98765 43210", null,
-            List.of(), List.of(), List.of("Project Falcon"), null);
+            List.of(), List.of(), List.of("Project Falcon"), null, null, List.of());
 
     @Test
     void numbersNormalize() {
@@ -40,7 +49,7 @@ class DomainRulesTest {
     }
 
     @Test
-    void inventedNumbersAndUnconfirmedFactsAreBlocked() {
+    void inventedNumbersAndForeignFactsAreBlocked() {
         Map<String, Fact> facts = Map.of("f1", fact("f1", "r1", "Cut latency by 40% for 2M requests", true, null),
                 "f2", fact("f2", "r1", "Draft fact", false, null), "f3", fact("f3", "r2", "Other role", true, null));
         PiiRedactor redactor = new PiiRedactor(PROFILE);
@@ -48,7 +57,6 @@ class DomainRulesTest {
         assertThat(BulletChecks.failures(BulletChecks.check("Cut latency by 60%", List.of("f1"), "r1", facts, redactor)))
                 .contains("\"60%\"");
         assertThat(BulletChecks.failures(BulletChecks.check("Cut latency by 40%", List.of(), "r1", facts, redactor))).contains("no fact");
-        assertThat(BulletChecks.failures(BulletChecks.check("Cut latency", List.of("f2"), "r1", facts, redactor))).contains("not confirmed");
         assertThat(BulletChecks.failures(BulletChecks.check("Cut latency", List.of("f3"), "r1", facts, redactor))).contains("different role");
         assertThat(BulletChecks.failures(BulletChecks.check("Cut latency for Project Falcon", List.of("f1"), "r1", facts, redactor)))
                 .contains("never send");
@@ -57,14 +65,53 @@ class DomainRulesTest {
     }
 
     @Test
-    void ownershipNeedsProof() {
-        PiiRedactor redactor = new PiiRedactor(PROFILE);
-        Map<String, Fact> facts = Map.of("f1", fact("f1", "r1", "Worked on the billing service", true, null),
-                "f2", fact("f2", "r1", "Worked on the billing service", true,
-                        new WorkStory(null, null, null, null, null, "I wrote the whole retry layer", null)));
-        assertThat(BulletChecks.failures(BulletChecks.check("Led the billing service rebuild", List.of("f1"), "r1", facts, redactor)))
-                .contains("\"Led\"");
-        assertThat(BulletChecks.allPass(BulletChecks.check("Led the billing service rebuild", List.of("f2"), "r1", facts, redactor))).isTrue();
+    void keywordsMatchWholeTermsAndAliases() {
+        SkillCatalog catalog = new SkillDictionary(JSON).base();
+        assertThat(Keywords.mentions("Built APIs with Node.js and CI/CD", "node.js", catalog)).isTrue();
+        assertThat(Keywords.mentions("Built APIs with Node.js and CI/CD", "CI/CD", catalog)).isTrue();
+        assertThat(Keywords.mentions("Wrote JavaScript tooling", "Java", catalog)).isFalse();
+        assertThat(Keywords.mentions("Shipped ReactJS screens", "React.js", catalog)).isTrue();
+        assertThat(Keywords.mentions("Set up CI/CD with GitHub Actions", "CI/CD pipelines", catalog)).isTrue();
+        assertThat(Keywords.exact("Set up CI/CD with GitHub Actions", "CI/CD pipelines")).isFalse();
+        assertThat(Keywords.mentions("Worked full-time on web apps", "Full stack development", catalog)).isFalse();
+        assertThat(Keywords.mentions("Handled customer support", "Customer experience", catalog)).isFalse();
+        assertThat(Keywords.mentions("Built data dashboards", "Data pipelines", catalog)).isFalse();
+        assertThat(Keywords.added("Built a payment status tool", "Built a payment status tool in Python with FastAPI",
+                List.of("Python", "FastAPI", "Docker"), catalog)).containsExactly("Python", "FastAPI");
+    }
+
+    @Test
+    void atsScoreWeighsExactMustHaveSkillsInBullets() {
+        SkillCatalog catalog = new SkillDictionary(JSON).base();
+        List<Requirement> reqs = List.of(
+                new Requirement("r1", "3+ years with Python and RESTful APIs", "must", List.of(), null, null, null, null, false, null),
+                new Requirement("r2", "Kafka is a plus", "nice", List.of(), null, null, null, null, false, null));
+        AtsScorer.JobText job = new AtsScorer.JobText("Senior Backend Engineer (Python)",
+                List.of("Python", "RESTful APIs", "Kafka", "fintech"), reqs, 3);
+        AtsScorer.ResumeText resume = new AtsScorer.ResumeText("Engineer building APIs.", List.of("Backend Engineer"),
+                "Built REST APIs in Python for payments.\n", "Python, Docker");
+
+        AtsScorer.AtsScore s = AtsScorer.score(resume, job, catalog, 22);
+
+        Map<String, AtsScorer.KeywordHit> hits = new java.util.HashMap<>();
+        s.keywords().forEach(h -> hits.put(h.keyword(), h));
+        assertThat(hits.get("Python")).extracting("kind", "must", "match", "where").containsExactly("hard", true, "exact", "experience");
+        assertThat(hits.get("RESTful APIs").match()).isEqualTo("alias");
+        assertThat(hits.get("Kafka")).extracting("must", "match").containsExactly(false, "none");
+        assertThat(hits.get("fintech").kind()).isEqualTo("other");
+        // Title: "Backend Engineer" without seniority or brackets, found in a role title.
+        assertThat(s.parts().get(1).earned()).isEqualTo(AtsScorer.TITLE_MAX);
+        // Hard: Python (must, 2) full, RESTful APIs (must, 2) alias 0.75, Kafka (nice, 1) none → 3.5 / 5 of 60.
+        assertThat(s.parts().get(0).earned()).isEqualTo(42);
+        assertThat(s.parts().get(2).earned()).isZero();
+        assertThat(s.score()).isEqualTo(62);
+        assertThat(s.years()).contains("3+ years", "1 year 10 months");
+        assertThat(s.tips()).anyMatch(t -> t.contains("\"RESTful APIs\" as the job spells it"));
+
+        List<AtsScorer.Check> checks = AtsScorer.searchability(
+                "Ravi\nravi@example.com | +91 90000 11111\nExperience\n" + "x".repeat(250) + "\nSkills\nEducation\n", 1, true);
+        assertThat(checks).allMatch(AtsScorer.Check::ok);
+        assertThat(AtsScorer.searchability("short", 2, false)).filteredOn(c -> !c.ok()).hasSizeGreaterThan(3);
     }
 
     @Test
@@ -96,6 +143,11 @@ class DomainRulesTest {
         assertThat(r.header().name()).isEqualTo("Asha Verma");
         assertThat(r.header().location()).isEqualTo("Pune, India");
         assertThat(r.body()).startsWith("Experience");
+        // A one-line contact header: the plain-word piece is the location; link labels are not.
+        HeaderExtractor.Result oneLine = HeaderExtractor.extract("RAVI MEHTA\nSoftware Engineer — Full Stack (React, Node.js)\n"
+                + "LinkedIn | Bengaluru | +91 90000 11111 | ravi@example.com | github.com/ravi\nSUMMARY\nX");
+        assertThat(oneLine.header().location()).isEqualTo("Bengaluru");
+        assertThat(oneLine.header().email()).isEqualTo("ravi@example.com");
     }
 
     @Test

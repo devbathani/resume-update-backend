@@ -62,7 +62,7 @@ public final class OnePageFitter {
                 dropped.add(cut);
             }
             current = new ResumeContent(current.summary(), current.summaryChecks(), roles, current.skills(),
-                    current.notes());
+                    current.notes(), current.skillGroups(), current.summaryAdded());
             pages = pageCount.applyAsInt(current);
         }
         return new Fit(current, pages, dropped, droppedRoles);

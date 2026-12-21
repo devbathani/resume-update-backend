@@ -9,6 +9,7 @@
   },
   "bullets": {
    "type": "array",
+   "maxItems": 60,
    "items": {
     "type": "object",
     "additionalProperties": false,
@@ -22,36 +23,48 @@
        "type": "string"
       },
       "minItems": 1,
-      "maxItems": 4
+      "maxItems": 2
      },
      "text": {
       "type": "string",
       "minLength": 5
-     },
-     "isDesign": {
-      "type": "boolean"
      }
     },
     "required": [
      "roleId",
      "factIds",
-     "text",
-     "isDesign"
+     "text"
     ]
-   },
-   "maxItems": 40
+   }
   },
-  "skills": {
+  "skillAdditions": {
    "type": "array",
+   "maxItems": 12,
    "items": {
-    "type": "string"
-   },
-   "maxItems": 20
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "category": {
+      "type": "string"
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 4
+     }
+    },
+    "required": [
+     "category",
+     "items"
+    ]
+   }
   }
  },
  "required": [
   "summary",
   "bullets",
-  "skills"
+  "skillAdditions"
  ]
 }

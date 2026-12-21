@@ -43,10 +43,13 @@ Same client pattern and model as govyrl-backend: `kimi-k3.1-pro` on `https://api
 
 The live Kimi path has only been tested against a mock server, not the real API.
 
+## Flow
+Import reads your resume as written: roles, bullets, summary, education and skill categories in their order. Re-importing replaces the imported bullets. Analyze extracts the job's requirements and up to 30 ATS keywords; the job view lists which keywords your resume already has (`keywordsFound`) and which it doesn't (`keywordsMissing`). Generate rewrites each bullet in place, writes a summary and may append JD skills to your existing categories. Every word that the rewrite adds and your resume never had is returned in `added` (bullets, skill groups) or `summaryAdded`, for the UI to highlight. `GET /api/jobs/{jobId}` returns `ats` (the imported resume scored against the job) and the preview returns `ats` for the printed version plus a `searchability` checklist read back from the PDF; `domain/ats/AtsScorer` is pure code, no AI (plan §12). Code still blocks invented numbers and bullets that cite no bullet of their role; company, title and dates always come from the database.
+
 ## Test and build
 ```bash
 docker compose up -d   # the tests use DynamoDB Local
-./mvnw verify          # 25 tests + target/resume-tailor-lambda.zip (classes at the root, jars in lib/)
+./mvnw verify          # 28 tests + target/resume-tailor-lambda.zip (classes at the root, jars in lib/)
 ```
 
 ## Layout
@@ -56,7 +59,7 @@ src/main/java/com/resumetailor/
   WorkerHandler.java      SQS events → RunDispatcher (aiWorker function)
   config/                 AppProperties, AWS clients, local table creation
   ai/                     KimiAgent, FakeAgent, AiSteps (prompts in resources/prompts, schemas in resources/schemas)
-  domain/                 plain Java, no AWS: matching, PII redaction, dates, fact selection, checks
+  domain/                 plain Java, no AWS: ATS score, skill aliases and keywords, PII redaction, dates, checks, one-page fitting
   integration/            secrets (SSM or local), file storage (S3 or local), job-page fetcher
   pdf/                    ResumeHtml + OpenHTMLtoPDF renderer
   repository/             Tables.java (the 10 DynamoDB tables), DynamoTable, Store

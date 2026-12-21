@@ -14,18 +14,16 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The five AI steps (TECHNICAL_PLAN.md §5) as structured requests. Prompts live in
+ * The four AI steps (TECHNICAL_PLAN.md §5) as structured requests. Prompts live in
  * resources/prompts, schemas in resources/schemas. Payloads must already be redacted.
  */
 @Component
 public class AiSteps {
 
     public enum Step {
-        IMPORT("import", "submit_proof_bank", "Submit the roles, facts and education read from the resume.", 12000),
-        EXTRACT("extract", "submit_requirements", "Submit the job's requirements.", 6000),
-        MATCH("match", "submit_matches", "Submit which facts prove each requirement.", 4000),
-        ASK("ask", "submit_questions", "Submit proof questions for each requirement.", 4000),
-        REWRITE("rewrite", "submit_resume", "Submit the summary, bullets and skills.", 8000),
+        IMPORT("import", "submit_resume_data", "Submit the roles, bullets, summary, skills and education read from the resume.", 12000),
+        EXTRACT("extract", "submit_requirements", "Submit the job's requirements and ATS keywords.", 6000),
+        REWRITE("rewrite", "submit_resume", "Submit the summary, rewritten bullets and skill additions.", 10000),
         FIX("fix", "submit_fixed_bullets", "Submit the rewritten bullets.", 4000);
 
         final String file;

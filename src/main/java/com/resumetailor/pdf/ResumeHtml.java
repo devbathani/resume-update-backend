@@ -1,6 +1,7 @@
 package com.resumetailor.pdf;
 
 import com.resumetailor.domain.model.Bullet;
+import com.resumetailor.domain.model.SkillGroup;
 import com.resumetailor.domain.model.Profile;
 import com.resumetailor.domain.model.ResumeContent;
 import com.resumetailor.domain.resume.Dates;
@@ -71,7 +72,18 @@ public final class ResumeHtml {
             h.append("<h2>Projects</h2>");
             projects.forEach(r -> role(h, r));
         }
-        if (content.skills() != null && !content.skills().isEmpty()) {
+        if (!content.skillGroupsOrEmpty().isEmpty()) {
+            // One line per category, in the user's own order: "• Languages: JavaScript, TypeScript".
+            h.append("<h2>Skills</h2><ul class=\"skills\">");
+            for (SkillGroup g : content.skillGroupsOrEmpty()) {
+                if (g.itemsOrEmpty().isEmpty()) {
+                    continue;
+                }
+                h.append("<li><b>").append(esc(g.category())).append(":</b> ")
+                        .append(esc(String.join(", ", g.itemsOrEmpty()))).append("</li>");
+            }
+            h.append("</ul>");
+        } else if (content.skills() != null && !content.skills().isEmpty()) {
             h.append("<h2>Skills</h2><p class=\"skills\">").append(esc(String.join(", ", content.skills()))).append("</p>");
         }
         if (profile.education() != null && !profile.education().isEmpty()) {
@@ -104,8 +116,9 @@ public final class ResumeHtml {
         }
         h.append("</td><td class=\"right meta\">");
         String dates = range(r.start(), r.end(), false);
-        String where = r.location() == null || r.location().isBlank() ? "" : r.location() + "  ·  ";
-        h.append(esc(where + dates)).append("</td></tr></table>");
+        String where = r.location() == null || r.location().isBlank() ? "" : r.location().strip();
+        // An undated role (often a project) prints just its location, with no dangling separator.
+        h.append(esc(where.isEmpty() || dates.isEmpty() ? where + dates : where + "  ·  " + dates)).append("</td></tr></table>");
         if (!r.bullets().isEmpty()) {
             h.append("<ul>");
             for (Bullet b : r.bullets()) {

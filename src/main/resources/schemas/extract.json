@@ -68,7 +68,7 @@
    "items": {
     "type": "string"
    },
-   "maxItems": 12
+   "maxItems": 30
   }
  },
  "required": [

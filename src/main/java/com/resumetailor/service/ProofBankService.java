@@ -6,6 +6,7 @@ import com.resumetailor.domain.model.Fact;
 import com.resumetailor.domain.model.Profile;
 import com.resumetailor.domain.model.Role;
 import com.resumetailor.domain.model.Skill;
+import com.resumetailor.domain.model.SkillGroup;
 import com.resumetailor.domain.model.WorkStory;
 import com.resumetailor.domain.resume.Dates;
 import com.resumetailor.repository.Store;
@@ -44,14 +45,11 @@ public class ProofBankService {
             return set;
         }
 
+        /** Skills shown by any fact. Every fact counts: there is no separate confirm step any more. */
         public Set<String> proven() {
             Set<String> set = new HashSet<>();
-            facts.stream().filter(Fact::confirmed).forEach(f -> set.addAll(f.skillsOrEmpty()));
+            facts.forEach(f -> set.addAll(f.skillsOrEmpty()));
             return set;
-        }
-
-        public List<Fact> confirmedFacts() {
-            return facts.stream().filter(Fact::confirmed).toList();
         }
     }
 
@@ -96,10 +94,14 @@ public class ProofBankService {
         return store.profiles.get(userId).orElse(Profile.empty(userId));
     }
 
+    /** education, summary and skillGroups are kept when the input leaves them out (null). */
     public Profile saveProfile(String userId, Profile input) {
+        Profile old = profile(userId);
         Profile p = new Profile(userId, trim(input.name()), trim(input.email()), trim(input.phone()),
-                trim(input.location()), clean(input.links()), input.education() == null ? List.of() : input.education(),
-                clean(input.neverSend()), clock.instant());
+                trim(input.location()), clean(input.links()), input.education() == null ? old.education() : input.education(),
+                clean(input.neverSend()), clock.instant(),
+                input.summary() != null ? trim(input.summary()) : old.summary(),
+                input.skillGroups() != null ? cleanGroups(input.skillGroups()) : old.skillGroupsOrEmpty());
         store.profiles.put(p);
         return p;
     }
@@ -113,6 +115,7 @@ public class ProofBankService {
                 "project".equals(in.kind()) ? "project" : "job", trim(in.location()), date(in.start(), "start"),
                 Dates.isPresent(in.end()) ? null : date(in.end(), "end"), limit(in.bulletLimit(), in.kind()),
                 in.sortOrder() == null ? 0 : in.sortOrder(), clock.instant());
+        requireOrder(role.start(), role.end());
         store.roles.put(role);
         return role;
     }
@@ -128,8 +131,20 @@ public class ProofBankService {
                 in.end() != null ? (Dates.isPresent(in.end()) ? null : date(in.end(), "end")) : r.end(),
                 in.bulletLimit() != null ? limit(in.bulletLimit(), r.kind()) : r.bulletLimit(),
                 in.sortOrder() != null ? in.sortOrder() : r.sortOrder(), r.createdAt());
+        requireOrder(updated.start(), updated.end());
         store.roles.put(updated);
         return updated;
+    }
+
+    /** "2024-03" or "2024"; an end before the start is refused. Same year with a month missing passes. */
+    static void requireOrder(String start, String end) {
+        if (start == null || end == null || start.length() < 4 || end.length() < 4) {
+            return;
+        }
+        int ys = Integer.parseInt(start.substring(0, 4)), ye = Integer.parseInt(end.substring(0, 4));
+        boolean months = start.length() >= 7 && end.length() >= 7;
+        require(ye > ys || (ye == ys && (!months || end.substring(5, 7).compareTo(start.substring(5, 7)) >= 0)),
+                "The end date is before the start date.");
     }
 
     public void deleteRole(String userId, String roleId) {
@@ -172,7 +187,7 @@ public class ProofBankService {
         }
         String text = in.text() != null ? in.text().trim() : f.text();
         require(text.length() >= 3, "Write the fact.");
-        List<String> skills = in.skills() != null ? skills(snapshotCatalog(userId), in.skills(), null) : f.skills();
+        List<String> skills = in.skills() != null ? skills(snapshotCatalog(userId), in.skills(), text) : f.skills();
         Fact updated = new Fact(userId, factId, in.roleId() != null ? in.roleId() : f.roleId(), text, skills,
                 in.metric() != null ? trim(in.metric()) : f.metric(), f.source(),
                 in.confirmed() != null ? in.confirmed() : f.confirmed(),
@@ -283,6 +298,19 @@ public class ProofBankService {
 
     static String trim(String s) {
         return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    public static List<SkillGroup> cleanGroups(List<SkillGroup> groups) {
+        List<SkillGroup> out = new ArrayList<>();
+        Set<String> categories = new HashSet<>();
+        for (SkillGroup g : groups) {
+            String category = trim(g.category());
+            List<String> items = clean(g.itemsOrEmpty());
+            if (category != null && !items.isEmpty() && categories.add(category.toLowerCase(java.util.Locale.ROOT))) {
+                out.add(new SkillGroup(category, items, null));
+            }
+        }
+        return out.stream().limit(12).toList();
     }
 
     static List<String> clean(List<String> list) {
