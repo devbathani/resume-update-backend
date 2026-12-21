@@ -1,0 +1,38 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "bullets": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "bulletId": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string",
+      "minLength": 5
+     },
+     "factIds": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "minItems": 1,
+      "maxItems": 4
+     }
+    },
+    "required": [
+     "bulletId",
+     "text",
+     "factIds"
+    ]
+   }
+  }
+ },
+ "required": [
+  "bullets"
+ ]
+}

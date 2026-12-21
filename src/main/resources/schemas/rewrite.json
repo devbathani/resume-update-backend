@@ -1,0 +1,57 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "summary": {
+   "type": "string",
+   "minLength": 10,
+   "maxLength": 400
+  },
+  "bullets": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "roleId": {
+      "type": "string"
+     },
+     "factIds": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "minItems": 1,
+      "maxItems": 4
+     },
+     "text": {
+      "type": "string",
+      "minLength": 5
+     },
+     "isDesign": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "roleId",
+     "factIds",
+     "text",
+     "isDesign"
+    ]
+   },
+   "maxItems": 40
+  },
+  "skills": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "maxItems": 20
+  }
+ },
+ "required": [
+  "summary",
+  "bullets",
+  "skills"
+ ]
+}

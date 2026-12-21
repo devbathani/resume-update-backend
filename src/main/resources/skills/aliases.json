@@ -1,0 +1,739 @@
+{
+ "javascript": {
+  "name": "JavaScript",
+  "aliases": [
+   "js",
+   "ecmascript",
+   "es6"
+  ]
+ },
+ "typescript": {
+  "name": "TypeScript",
+  "aliases": [
+   "ts"
+  ]
+ },
+ "nodejs": {
+  "name": "Node.js",
+  "aliases": [
+   "node",
+   "node js",
+   "nodejs"
+  ]
+ },
+ "expressjs": {
+  "name": "Express.js",
+  "aliases": [
+   "express",
+   "expressjs"
+  ]
+ },
+ "nestjs": {
+  "name": "NestJS",
+  "aliases": [
+   "nest",
+   "nest.js"
+  ]
+ },
+ "react": {
+  "name": "React",
+  "aliases": [
+   "reactjs",
+   "react.js"
+  ]
+ },
+ "react-native": {
+  "name": "React Native",
+  "aliases": [
+   "rn"
+  ]
+ },
+ "nextjs": {
+  "name": "Next.js",
+  "aliases": [
+   "next",
+   "nextjs"
+  ]
+ },
+ "vuejs": {
+  "name": "Vue.js",
+  "aliases": [
+   "vue",
+   "vuejs"
+  ]
+ },
+ "angular": {
+  "name": "Angular",
+  "aliases": [
+   "angularjs"
+  ]
+ },
+ "redux": {
+  "name": "Redux",
+  "aliases": []
+ },
+ "html": {
+  "name": "HTML",
+  "aliases": [
+   "html5"
+  ]
+ },
+ "css": {
+  "name": "CSS",
+  "aliases": [
+   "css3"
+  ]
+ },
+ "tailwind": {
+  "name": "Tailwind CSS",
+  "aliases": [
+   "tailwind",
+   "tailwindcss"
+  ]
+ },
+ "java": {
+  "name": "Java",
+  "aliases": []
+ },
+ "spring-boot": {
+  "name": "Spring Boot",
+  "aliases": [
+   "spring",
+   "springboot",
+   "spring framework"
+  ]
+ },
+ "kotlin": {
+  "name": "Kotlin",
+  "aliases": []
+ },
+ "python": {
+  "name": "Python",
+  "aliases": [
+   "py"
+  ]
+ },
+ "django": {
+  "name": "Django",
+  "aliases": []
+ },
+ "flask": {
+  "name": "Flask",
+  "aliases": []
+ },
+ "fastapi": {
+  "name": "FastAPI",
+  "aliases": []
+ },
+ "go": {
+  "name": "Go",
+  "aliases": [
+   "golang"
+  ]
+ },
+ "rust": {
+  "name": "Rust",
+  "aliases": []
+ },
+ "cpp": {
+  "name": "C++",
+  "aliases": [
+   "cpp"
+  ]
+ },
+ "c": {
+  "name": "C",
+  "aliases": []
+ },
+ "csharp": {
+  "name": "C#",
+  "aliases": [
+   "c sharp",
+   "dotnet c#"
+  ]
+ },
+ "dotnet": {
+  "name": ".NET",
+  "aliases": [
+   "dotnet",
+   "asp.net"
+  ]
+ },
+ "ruby": {
+  "name": "Ruby",
+  "aliases": []
+ },
+ "rails": {
+  "name": "Ruby on Rails",
+  "aliases": [
+   "rails",
+   "ror"
+  ]
+ },
+ "php": {
+  "name": "PHP",
+  "aliases": []
+ },
+ "laravel": {
+  "name": "Laravel",
+  "aliases": []
+ },
+ "scala": {
+  "name": "Scala",
+  "aliases": []
+ },
+ "swift": {
+  "name": "Swift",
+  "aliases": []
+ },
+ "objective-c": {
+  "name": "Objective-C",
+  "aliases": [
+   "objc"
+  ]
+ },
+ "flutter": {
+  "name": "Flutter",
+  "aliases": []
+ },
+ "dart": {
+  "name": "Dart",
+  "aliases": []
+ },
+ "sql": {
+  "name": "SQL",
+  "aliases": []
+ },
+ "postgresql": {
+  "name": "PostgreSQL",
+  "aliases": [
+   "postgres",
+   "psql"
+  ]
+ },
+ "mysql": {
+  "name": "MySQL",
+  "aliases": []
+ },
+ "mongodb": {
+  "name": "MongoDB",
+  "aliases": [
+   "mongo"
+  ]
+ },
+ "redis": {
+  "name": "Redis",
+  "aliases": []
+ },
+ "dynamodb": {
+  "name": "DynamoDB",
+  "aliases": [
+   "dynamo db"
+  ]
+ },
+ "cassandra": {
+  "name": "Cassandra",
+  "aliases": []
+ },
+ "elasticsearch": {
+  "name": "Elasticsearch",
+  "aliases": [
+   "elastic search",
+   "opensearch"
+  ]
+ },
+ "kafka": {
+  "name": "Kafka",
+  "aliases": [
+   "apache kafka"
+  ]
+ },
+ "rabbitmq": {
+  "name": "RabbitMQ",
+  "aliases": [
+   "rabbit mq"
+  ]
+ },
+ "sqs": {
+  "name": "Amazon SQS",
+  "aliases": [
+   "sqs",
+   "aws sqs"
+  ]
+ },
+ "sns": {
+  "name": "Amazon SNS",
+  "aliases": [
+   "sns"
+  ]
+ },
+ "aws": {
+  "name": "AWS",
+  "aliases": [
+   "amazon web services"
+  ]
+ },
+ "aws-lambda": {
+  "name": "AWS Lambda",
+  "aliases": [
+   "lambda",
+   "serverless functions"
+  ]
+ },
+ "s3": {
+  "name": "Amazon S3",
+  "aliases": [
+   "s3",
+   "aws s3"
+  ]
+ },
+ "ec2": {
+  "name": "Amazon EC2",
+  "aliases": [
+   "ec2"
+  ]
+ },
+ "ecs": {
+  "name": "Amazon ECS",
+  "aliases": [
+   "ecs"
+  ]
+ },
+ "eks": {
+  "name": "Amazon EKS",
+  "aliases": [
+   "eks"
+  ]
+ },
+ "cloudfront": {
+  "name": "CloudFront",
+  "aliases": []
+ },
+ "api-gateway": {
+  "name": "API Gateway",
+  "aliases": [
+   "aws api gateway"
+  ]
+ },
+ "gcp": {
+  "name": "Google Cloud",
+  "aliases": [
+   "gcp",
+   "google cloud platform"
+  ]
+ },
+ "azure": {
+  "name": "Azure",
+  "aliases": [
+   "microsoft azure"
+  ]
+ },
+ "docker": {
+  "name": "Docker",
+  "aliases": [
+   "containers"
+  ]
+ },
+ "kubernetes": {
+  "name": "Kubernetes",
+  "aliases": [
+   "k8s"
+  ]
+ },
+ "terraform": {
+  "name": "Terraform",
+  "aliases": []
+ },
+ "serverless": {
+  "name": "Serverless",
+  "aliases": [
+   "serverless framework"
+  ]
+ },
+ "ci-cd": {
+  "name": "CI/CD",
+  "aliases": [
+   "cicd",
+   "ci cd",
+   "continuous integration"
+  ]
+ },
+ "github-actions": {
+  "name": "GitHub Actions",
+  "aliases": []
+ },
+ "jenkins": {
+  "name": "Jenkins",
+  "aliases": []
+ },
+ "git": {
+  "name": "Git",
+  "aliases": []
+ },
+ "linux": {
+  "name": "Linux",
+  "aliases": []
+ },
+ "nginx": {
+  "name": "Nginx",
+  "aliases": []
+ },
+ "graphql": {
+  "name": "GraphQL",
+  "aliases": []
+ },
+ "rest-api": {
+  "name": "REST APIs",
+  "aliases": [
+   "rest",
+   "restful",
+   "rest api",
+   "restful apis"
+  ]
+ },
+ "grpc": {
+  "name": "gRPC",
+  "aliases": []
+ },
+ "websockets": {
+  "name": "WebSockets",
+  "aliases": [
+   "websocket",
+   "socket.io"
+  ]
+ },
+ "microservices": {
+  "name": "Microservices",
+  "aliases": [
+   "microservice architecture"
+  ]
+ },
+ "system-design": {
+  "name": "System Design",
+  "aliases": [
+   "distributed systems design"
+  ]
+ },
+ "distributed-systems": {
+  "name": "Distributed Systems",
+  "aliases": []
+ },
+ "event-driven": {
+  "name": "Event-driven architecture",
+  "aliases": [
+   "event driven",
+   "eda"
+  ]
+ },
+ "caching": {
+  "name": "Caching",
+  "aliases": []
+ },
+ "observability": {
+  "name": "Observability",
+  "aliases": [
+   "monitoring",
+   "logging"
+  ]
+ },
+ "prometheus": {
+  "name": "Prometheus",
+  "aliases": []
+ },
+ "grafana": {
+  "name": "Grafana",
+  "aliases": []
+ },
+ "datadog": {
+  "name": "Datadog",
+  "aliases": []
+ },
+ "sentry": {
+  "name": "Sentry",
+  "aliases": []
+ },
+ "opentelemetry": {
+  "name": "OpenTelemetry",
+  "aliases": [
+   "otel"
+  ]
+ },
+ "testing": {
+  "name": "Testing",
+  "aliases": [
+   "unit testing",
+   "automated testing"
+  ]
+ },
+ "jest": {
+  "name": "Jest",
+  "aliases": []
+ },
+ "junit": {
+  "name": "JUnit",
+  "aliases": []
+ },
+ "cypress": {
+  "name": "Cypress",
+  "aliases": []
+ },
+ "playwright": {
+  "name": "Playwright",
+  "aliases": []
+ },
+ "tdd": {
+  "name": "TDD",
+  "aliases": [
+   "test driven development"
+  ]
+ },
+ "machine-learning": {
+  "name": "Machine Learning",
+  "aliases": [
+   "ml"
+  ]
+ },
+ "llm": {
+  "name": "LLMs",
+  "aliases": [
+   "large language models",
+   "genai",
+   "generative ai"
+  ]
+ },
+ "pytorch": {
+  "name": "PyTorch",
+  "aliases": []
+ },
+ "tensorflow": {
+  "name": "TensorFlow",
+  "aliases": []
+ },
+ "pandas": {
+  "name": "Pandas",
+  "aliases": []
+ },
+ "spark": {
+  "name": "Apache Spark",
+  "aliases": [
+   "spark",
+   "pyspark"
+  ]
+ },
+ "airflow": {
+  "name": "Airflow",
+  "aliases": [
+   "apache airflow"
+  ]
+ },
+ "data-pipelines": {
+  "name": "Data Pipelines",
+  "aliases": [
+   "etl"
+  ]
+ },
+ "oauth": {
+  "name": "OAuth",
+  "aliases": [
+   "oauth2",
+   "openid connect",
+   "oidc"
+  ]
+ },
+ "jwt": {
+  "name": "JWT",
+  "aliases": [
+   "json web tokens"
+  ]
+ },
+ "security": {
+  "name": "Application Security",
+  "aliases": [
+   "appsec"
+  ]
+ },
+ "payments": {
+  "name": "Payments",
+  "aliases": [
+   "payment gateway",
+   "razorpay",
+   "stripe"
+  ]
+ },
+ "stripe": {
+  "name": "Stripe",
+  "aliases": []
+ },
+ "firebase": {
+  "name": "Firebase",
+  "aliases": []
+ },
+ "supabase": {
+  "name": "Supabase",
+  "aliases": []
+ },
+ "prisma": {
+  "name": "Prisma",
+  "aliases": []
+ },
+ "hibernate": {
+  "name": "Hibernate",
+  "aliases": [
+   "jpa"
+  ]
+ },
+ "webpack": {
+  "name": "Webpack",
+  "aliases": []
+ },
+ "vite": {
+  "name": "Vite",
+  "aliases": []
+ },
+ "figma": {
+  "name": "Figma",
+  "aliases": []
+ },
+ "agile": {
+  "name": "Agile",
+  "aliases": [
+   "scrum"
+  ]
+ },
+ "leadership": {
+  "name": "Team Leadership",
+  "aliases": [
+   "led a team",
+   "mentoring"
+  ]
+ },
+ "mentoring": {
+  "name": "Mentoring",
+  "aliases": []
+ },
+ "performance": {
+  "name": "Performance Optimization",
+  "aliases": [
+   "performance tuning",
+   "latency optimization"
+  ]
+ },
+ "scalability": {
+  "name": "Scalability",
+  "aliases": [
+   "high scale",
+   "scaling"
+  ]
+ },
+ "a-b-testing": {
+  "name": "A/B Testing",
+  "aliases": [
+   "experimentation"
+  ]
+ },
+ "analytics": {
+  "name": "Analytics",
+  "aliases": [
+   "product analytics"
+  ]
+ },
+ "seo": {
+  "name": "SEO",
+  "aliases": []
+ },
+ "android": {
+  "name": "Android",
+  "aliases": []
+ },
+ "ios": {
+  "name": "iOS",
+  "aliases": []
+ },
+ "mobile": {
+  "name": "Mobile Development",
+  "aliases": []
+ },
+ "ecommerce": {
+  "name": "E-commerce",
+  "aliases": [
+   "ecommerce",
+   "shopify"
+  ]
+ },
+ "shopify": {
+  "name": "Shopify",
+  "aliases": []
+ },
+ "wordpress": {
+  "name": "WordPress",
+  "aliases": []
+ },
+ "bash": {
+  "name": "Bash",
+  "aliases": [
+   "shell scripting"
+  ]
+ },
+ "cloudformation": {
+  "name": "CloudFormation",
+  "aliases": []
+ },
+ "step-functions": {
+  "name": "AWS Step Functions",
+  "aliases": [
+   "step functions"
+  ]
+ },
+ "eventbridge": {
+  "name": "EventBridge",
+  "aliases": []
+ },
+ "cognito": {
+  "name": "Amazon Cognito",
+  "aliases": [
+   "cognito"
+  ]
+ },
+ "bigquery": {
+  "name": "BigQuery",
+  "aliases": []
+ },
+ "snowflake": {
+  "name": "Snowflake",
+  "aliases": []
+ },
+ "clickhouse": {
+  "name": "ClickHouse",
+  "aliases": []
+ },
+ "sqlite": {
+  "name": "SQLite",
+  "aliases": []
+ },
+ "zod": {
+  "name": "Zod",
+  "aliases": []
+ },
+ "openapi": {
+  "name": "OpenAPI",
+  "aliases": [
+   "swagger"
+  ]
+ },
+ "puppeteer": {
+  "name": "Puppeteer",
+  "aliases": []
+ },
+ "selenium": {
+  "name": "Selenium",
+  "aliases": []
+ },
+ "cdn": {
+  "name": "CDN",
+  "aliases": []
+ },
+ "load-balancing": {
+  "name": "Load Balancing",
+  "aliases": []
+ }
+}

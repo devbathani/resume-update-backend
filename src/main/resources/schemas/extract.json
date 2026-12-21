@@ -1,0 +1,80 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "title": {
+   "type": "string"
+  },
+  "company": {
+   "type": "string"
+  },
+  "mustHaves": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "text": {
+      "type": "string",
+      "minLength": 2
+     },
+     "skills": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8
+     }
+    },
+    "required": [
+     "text",
+     "skills"
+    ]
+   },
+   "maxItems": 15
+  },
+  "niceToHaves": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "text": {
+      "type": "string",
+      "minLength": 2
+     },
+     "skills": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8
+     }
+    },
+    "required": [
+     "text",
+     "skills"
+    ]
+   },
+   "maxItems": 10
+  },
+  "yearsRequired": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 40
+  },
+  "keyPhrases": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "maxItems": 12
+  }
+ },
+ "required": [
+  "title",
+  "mustHaves",
+  "niceToHaves",
+  "keyPhrases"
+ ]
+}

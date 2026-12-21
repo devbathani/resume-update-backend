@@ -1,0 +1,20 @@
+# Local development: `./mvnw spring-boot:run -Dspring-boot.run.profiles=local`
+# Secrets: .local/secrets.properties first (scripts/setup-local.sh), then SSM /resume-tailor/* if your
+# AWS credentials can read it. Set AI_PROVIDER=fake to run without a Kimi key.
+spring:
+  config:
+    import: optional:file:./.local/secrets.properties
+  autoconfigure:
+    # The Lambda adapter swaps Tomcat for a serverless container; locally we want a real server on :8080.
+    exclude: org.springframework.cloud.function.serverless.web.ServerlessAutoConfiguration
+
+app:
+  secrets:
+    source: local
+    local-fallback-to-ssm: true
+  dynamo:
+    endpoint: http://localhost:8000
+  storage:
+    mode: local
+  runs:
+    mode: local

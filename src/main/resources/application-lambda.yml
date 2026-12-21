@@ -1,0 +1,5 @@
+# Active on AWS Lambda (SPRING_PROFILES_ACTIVE=lambda in serverless.yml).
+logging:
+  structured:
+    format:
+      console: ecs

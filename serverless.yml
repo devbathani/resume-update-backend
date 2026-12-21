@@ -1,0 +1,291 @@
+service: resume-tailor
+frameworkVersion: '3'
+
+custom:
+  stage: ${opt:stage, 'prod'}
+  bucket: resume-tailor-${self:custom.stage}-${aws:accountId}
+  frontendOrigin: ${env:FRONTEND_ORIGIN, 'http://localhost:5173'}
+
+provider:
+  name: aws
+  runtime: java21
+  architecture: arm64
+  region: ap-south-1
+  stage: ${self:custom.stage}
+  memorySize: 2048
+  logRetentionInDays: 14
+  environment:
+    SPRING_PROFILES_ACTIVE: lambda
+    STAGE: ${self:custom.stage}
+    TABLE_PREFIX: Rt
+    BUCKET: ${self:custom.bucket}
+    RUNS_QUEUE_URL: !Ref AiRunsQueue
+    AI_PROVIDER: kimi
+    KIMI_MODEL: ${env:KIMI_MODEL, 'kimi-k3.1-pro'}
+    # Comma-separated emails allowed to sign up. Empty means anyone with the URL can (and can spend Kimi credits).
+    SIGNUP_ALLOWED_EMAILS: ${env:SIGNUP_ALLOWED_EMAILS, ''}
+  httpApi:
+    cors:
+      allowedOrigins:
+        - http://localhost:5173
+        - ${self:custom.frontendOrigin}
+      allowedHeaders:
+        - Content-Type
+        - Authorization
+      allowedMethods:
+        - GET
+        - POST
+        - PUT
+        - PATCH
+        - DELETE
+        - OPTIONS
+      maxAge: 3600
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - dynamodb:GetItem
+            - dynamodb:PutItem
+            - dynamodb:UpdateItem
+            - dynamodb:DeleteItem
+            - dynamodb:Query
+            - dynamodb:BatchGetItem
+            - dynamodb:BatchWriteItem
+            - dynamodb:ConditionCheckItem
+          Resource:
+            - arn:aws:dynamodb:${aws:region}:${aws:accountId}:table/Rt*
+        - Effect: Allow
+          Action:
+            - s3:GetObject
+            - s3:PutObject
+            - s3:DeleteObject
+          Resource:
+            - arn:aws:s3:::${self:custom.bucket}/uploads/*
+            - arn:aws:s3:::${self:custom.bucket}/pdf/*
+        - Effect: Allow
+          Action:
+            - sqs:SendMessage
+          Resource:
+            - !GetAtt AiRunsQueue.Arn
+        - Effect: Allow
+          Action:
+            - ssm:GetParameter
+          Resource:
+            - arn:aws:ssm:${aws:region}:${aws:accountId}:parameter/resume-tailor/*
+
+# Built by ./mvnw package: classes at the root, dependencies in lib/ (zip, so SnapStart works).
+package:
+  artifact: target/resume-tailor-lambda.zip
+
+functions:
+  api:
+    handler: com.resumetailor.LambdaHandler::handleRequest
+    timeout: 29
+    # Serverless publishes a version and points the HTTP API at a SnapStart alias.
+    snapStart: true
+    events:
+      - httpApi:
+          path: /{proxy+}
+          method: ANY
+
+  aiWorker:
+    handler: com.resumetailor.WorkerHandler::handleRequest
+    timeout: 300
+    snapStart: true
+    events:
+      - sqs:
+          arn: !GetAtt AiRunsQueue.Arn
+          batchSize: 1
+          # Cap concurrency on the event source, not with reservedConcurrency (TECHNICAL_PLAN.md §3.4).
+          maximumConcurrency: 2
+          functionResponseType: ReportBatchItemFailures
+
+resources:
+  extensions:
+    # Throttle the whole API: limits damage if a token leaks.
+    HttpApiStage:
+      Properties:
+        DefaultRouteSettings:
+          ThrottlingRateLimit: 10
+          ThrottlingBurstLimit: 20
+
+  Resources:
+    # ---- DynamoDB (TECHNICAL_PLAN.md §7; keep in sync with repository/Tables.java) ----
+    UsersTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: RtUsers
+        BillingMode: PAY_PER_REQUEST
+        PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+        AttributeDefinitions:
+          - { AttributeName: email, AttributeType: S }
+        KeySchema:
+          - { AttributeName: email, KeyType: HASH }
+
+    SessionsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: RtSessions
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - { AttributeName: sessionId, AttributeType: S }
+        KeySchema:
+          - { AttributeName: sessionId, KeyType: HASH }
+        TimeToLiveSpecification:
+          AttributeName: expiresAt
+          Enabled: true
+
+    ProfileTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: RtProfile
+        BillingMode: PAY_PER_REQUEST
+        PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+        AttributeDefinitions:
+          - { AttributeName: userId, AttributeType: S }
+        KeySchema:
+          - { AttributeName: userId, KeyType: HASH }
+
+    RolesTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: RtRoles
+        BillingMode: PAY_PER_REQUEST
+        PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+        AttributeDefinitions:
+          - { AttributeName: userId, AttributeType: S }
+          - { AttributeName: roleId, AttributeType: S }
+        KeySchema:
+          - { AttributeName: userId, KeyType: HASH }
+          - { AttributeName: roleId, KeyType: RANGE }
+
+    FactsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: RtFacts
+        BillingMode: PAY_PER_REQUEST
+        PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+        AttributeDefinitions:
+          - { AttributeName: userId, AttributeType: S }
+          - { AttributeName: factId, AttributeType: S }
+        KeySchema:
+          - { AttributeName: userId, KeyType: HASH }
+          - { AttributeName: factId, KeyType: RANGE }
+
+    SkillsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: RtSkills
+        BillingMode: PAY_PER_REQUEST
+        PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+        AttributeDefinitions:
+          - { AttributeName: userId, AttributeType: S }
+          - { AttributeName: slug, AttributeType: S }
+        KeySchema:
+          - { AttributeName: userId, KeyType: HASH }
+          - { AttributeName: slug, KeyType: RANGE }
+
+    JobsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: RtJobs
+        BillingMode: PAY_PER_REQUEST
+        PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+        AttributeDefinitions:
+          - { AttributeName: userId, AttributeType: S }
+          - { AttributeName: jobId, AttributeType: S }
+        KeySchema:
+          - { AttributeName: userId, KeyType: HASH }
+          - { AttributeName: jobId, KeyType: RANGE }
+
+    ResumeVersionsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: RtResumeVersions
+        BillingMode: PAY_PER_REQUEST
+        PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+        AttributeDefinitions:
+          - { AttributeName: jobKey, AttributeType: S }
+          - { AttributeName: versionId, AttributeType: S }
+        KeySchema:
+          - { AttributeName: jobKey, KeyType: HASH }
+          - { AttributeName: versionId, KeyType: RANGE }
+
+    ApplicationsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: RtApplications
+        BillingMode: PAY_PER_REQUEST
+        PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+        AttributeDefinitions:
+          - { AttributeName: userId, AttributeType: S }
+          - { AttributeName: applicationId, AttributeType: S }
+        KeySchema:
+          - { AttributeName: userId, KeyType: HASH }
+          - { AttributeName: applicationId, KeyType: RANGE }
+
+    AiRunsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: RtAiRuns
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - { AttributeName: userId, AttributeType: S }
+          - { AttributeName: runId, AttributeType: S }
+        KeySchema:
+          - { AttributeName: userId, KeyType: HASH }
+          - { AttributeName: runId, KeyType: RANGE }
+        TimeToLiveSpecification:
+          AttributeName: expiresAt
+          Enabled: true
+
+    # ---- S3: screenshots, uploaded resumes, generated PDFs (private) ----
+    FilesBucket:
+      Type: AWS::S3::Bucket
+      Properties:
+        BucketName: ${self:custom.bucket}
+        PublicAccessBlockConfiguration:
+          BlockPublicAcls: true
+          BlockPublicPolicy: true
+          IgnorePublicAcls: true
+          RestrictPublicBuckets: true
+        BucketEncryption:
+          ServerSideEncryptionConfiguration:
+            - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+        CorsConfiguration:
+          CorsRules:
+            - AllowedMethods: [PUT, GET]
+              AllowedOrigins:
+                - http://localhost:5173
+                - ${self:custom.frontendOrigin}
+              AllowedHeaders: ['*']
+              MaxAge: 3600
+        LifecycleConfiguration:
+          Rules:
+            - Id: expire-uploads
+              Status: Enabled
+              Prefix: uploads/
+              ExpirationInDays: 30
+
+    # ---- SQS: AI runs (TECHNICAL_PLAN.md §2.2, §3.4) ----
+    AiRunsDLQ:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: resume-tailor-${self:custom.stage}-ai-runs-dlq
+        MessageRetentionPeriod: 1209600
+
+    AiRunsQueue:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: resume-tailor-${self:custom.stage}-ai-runs
+        VisibilityTimeout: 1800
+        RedrivePolicy:
+          deadLetterTargetArn: !GetAtt AiRunsDLQ.Arn
+          maxReceiveCount: 3
+
+  Outputs:
+    ApiUrl:
+      Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com
+    FilesBucketName:
+      Value: !Ref FilesBucket

@@ -1,0 +1,47 @@
+spring:
+  application:
+    name: resume-tailor
+  main:
+    banner-mode: off
+  jackson:
+    default-property-inclusion: non_null
+  servlet:
+    multipart:
+      enabled: false
+
+app:
+  stage: ${STAGE:local}
+  aws:
+    region: ${AWS_REGION:ap-south-1}
+  auth:
+    access-token-ttl: 30d
+    refresh-token-ttl: 90d
+    issuer: resume-tailor
+    # Comma-separated. Empty: anyone with the URL can sign up (and spend your Kimi credits).
+    signup-allowed-emails: ${SIGNUP_ALLOWED_EMAILS:}
+  secrets:
+    source: ssm
+    ssm-prefix: /resume-tailor/
+    cache-ttl: 5m
+    local-fallback-to-ssm: false
+  dynamo:
+    endpoint: ""
+    table-prefix: ${TABLE_PREFIX:Rt}
+  storage:
+    mode: s3
+    bucket: ${BUCKET:}
+    local-dir: .local/files
+  runs:
+    mode: sqs
+    queue-url: ${RUNS_QUEUE_URL:}
+    # Longer than the worker's 300 s timeout, so a run still working is never reported failed.
+    stale-after: 7m
+  ai:
+    provider: ${AI_PROVIDER:kimi}
+    model: ${KIMI_MODEL:kimi-k3.1-pro}
+    base-url: ${KIMI_BASE_URL:https://api.moonshot.ai/v1}
+    timeout: 120s
+    reasoning-effort: low
+  links:
+    timeout: 15s
+    max-bytes: 2000000

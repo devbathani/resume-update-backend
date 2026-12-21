@@ -1,0 +1,40 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "matches": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "proven",
+       "unknown"
+      ]
+     },
+     "factIds": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 5
+     }
+    },
+    "required": [
+     "id",
+     "status",
+     "factIds"
+    ]
+   }
+  }
+ },
+ "required": [
+  "matches"
+ ]
+}

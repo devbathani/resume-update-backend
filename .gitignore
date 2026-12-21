@@ -1,0 +1,17 @@
+target/
+node_modules/
+.serverless/
+.local/
+.env
+*.iml
+.idea/
+.vscode/
+.DS_Store
+
+# Secrets: never commit (.local/ holds secrets.properties and the test account)
+.env.*
+!.env.example
+*.pem
+*.key
+secrets*.properties
+.claude/settings.local.json

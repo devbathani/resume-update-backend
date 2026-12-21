@@ -1,0 +1,16 @@
+# Tests: DynamoDB Local (docker compose up -d), local files, in-process runs, fake AI.
+app:
+  secrets:
+    source: local
+    local:
+      jwt-secret: test-secret-that-is-at-least-32-bytes-long!!
+  dynamo:
+    endpoint: http://localhost:8000
+    table-prefix: Test
+  storage:
+    mode: local
+    local-dir: target/test-files
+  runs:
+    mode: local
+  ai:
+    provider: fake

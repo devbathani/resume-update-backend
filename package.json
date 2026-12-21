@@ -1,0 +1,14 @@
+{
+  "name": "resume-tailor-backend-infra",
+  "private": true,
+  "description": "Deploy tooling for the Java backend (Serverless Framework 3, same as govyrl-backend).",
+  "scripts": {
+    "package": "./mvnw -q -B package && serverless package --stage prod",
+    "deploy": "bash scripts/deploy.sh",
+    "logs": "serverless logs -f api --stage prod --tail",
+    "logs:worker": "serverless logs -f aiWorker --stage prod --tail"
+  },
+  "devDependencies": {
+    "serverless": "3.40.0"
+  }
+}

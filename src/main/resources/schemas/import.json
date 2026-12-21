@@ -1,0 +1,106 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "roles": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "company": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "job",
+       "project"
+      ]
+     },
+     "location": {
+      "type": "string"
+     },
+     "start": {
+      "type": "string"
+     },
+     "end": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "company",
+     "title",
+     "kind"
+    ]
+   },
+   "maxItems": 25
+  },
+  "facts": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "roleIndex": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "text": {
+      "type": "string",
+      "minLength": 3
+     },
+     "skills": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 12
+     },
+     "metric": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "roleIndex",
+     "text",
+     "skills"
+    ]
+   },
+   "maxItems": 120
+  },
+  "education": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "school": {
+      "type": "string"
+     },
+     "degree": {
+      "type": "string"
+     },
+     "start": {
+      "type": "string"
+     },
+     "end": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "school"
+    ]
+   },
+   "maxItems": 6
+  }
+ },
+ "required": [
+  "roles",
+  "facts",
+  "education"
+ ]
+}
